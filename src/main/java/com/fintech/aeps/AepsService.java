@@ -7,6 +7,7 @@ import com.fintech.commission.CommissionEngine;
 import com.fintech.emerald.EmeraldMessageSanitizer;
 import com.fintech.emerald.EmeraldTraceContext;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.platform.PlatformServiceGate;
@@ -95,7 +96,13 @@ public class AepsService {
     private final LedgerService ledgerService;
     private final TransactionService transactionService;
     private final CommissionEngine commissionEngine;
+    private PlatformLedgerService platformLedger;
     private final ShortTransactions shortTx;
+
+    @Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
     private final AepsProperties aepsProps;
     private final String piiKey;
     private final String rdEnv;
@@ -873,10 +880,14 @@ public class AepsService {
                     if (transactionService.transition(txnId, "REVERSED", blankToNull(rrn), reason)) {
                         WalletService.WalletInfo w = walletService.lockByWalletId(walletId);
                         if ("CASH_WITHDRAWAL".equalsIgnoreCase(aepsType)) {
-                            ledgerService.post(txnId, w.walletId(), "DEBIT", amount, "AePS Cashout bank reversal");
+                            UUID group = ledgerService.post(txnId, w.walletId(), "DEBIT", amount,
+                                    "AePS Cashout bank reversal");
+                            bank(txnId, group, "REVERSAL", "DEBIT", amount, "AePS cash withdrawal returned to bank");
                             walletService.adjustCache(walletId, amount.negate(), BigDecimal.ZERO);
                         } else if ("CASH_DEPOSIT".equalsIgnoreCase(aepsType)) {
-                            ledgerService.post(txnId, w.walletId(), "CREDIT", amount, "AePS Cash Deposit refund");
+                            UUID group = ledgerService.post(txnId, w.walletId(), "CREDIT", amount,
+                                    "AePS Cash Deposit refund");
+                            bank(txnId, group, "REVERSAL", "CREDIT", amount, "AePS cash deposit returned by bank");
                             walletService.adjustCache(walletId, amount, BigDecimal.ZERO);
                         }
                     }
@@ -925,7 +936,9 @@ public class AepsService {
                 Map<String, Object> txn = transactionService.getById(txnId);
                 UUID walletId = (UUID) txn.get("wallet_id");
                 WalletService.WalletInfo w = walletService.lockByWalletId(walletId);
-                ledgerService.post(txnId, w.walletId(), "CREDIT", amount, "AePS Cash Withdrawal settlement");
+                UUID group = ledgerService.post(txnId, w.walletId(), "CREDIT", amount,
+                        "AePS Cash Withdrawal settlement");
+                bank(txnId, group, "SETTLEMENT", "CREDIT", amount, "AePS cash withdrawal from bank");
                 walletService.adjustCache(walletId, amount, BigDecimal.ZERO);
                 commissionEngine.creditRewards(txnId, userId, "CASHOUT_AEPS", amount);
             }
@@ -935,6 +948,7 @@ public class AepsService {
                 UUID walletId = (UUID) txn.get("wallet_id");
                 walletService.lockByWalletId(walletId);
                 walletService.adjustCache(walletId, BigDecimal.ZERO, amount.negate());
+                bank(txnId, "SETTLEMENT", "DEBIT", amount, "AePS cash deposit paid to bank");
             }
         }
 
@@ -1424,5 +1438,16 @@ public class AepsService {
 
     private static String str(Object val) {
         return val == null ? "" : String.valueOf(val).trim();
+    }
+
+    private void bank(UUID txnId, String kind, String direction, BigDecimal amount, String narration) {
+        bank(txnId, null, kind, direction, amount, narration);
+    }
+
+    private void bank(UUID txnId, UUID group, String kind, String direction, BigDecimal amount, String narration) {
+        if (platformLedger == null) {
+            return;
+        }
+        platformLedger.postBank(txnId, group, kind, direction, amount, narration);
     }
 }

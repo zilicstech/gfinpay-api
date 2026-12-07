@@ -6,6 +6,7 @@ import com.fintech.commission.CommissionEngine;
 import com.fintech.emerald.EmeraldMessageSanitizer;
 import com.fintech.emerald.EmeraldTraceContext;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.platform.PlatformServiceGate;
@@ -65,7 +66,13 @@ public class CashoutService {
     private final LedgerService ledgerService;
     private final TransactionService transactionService;
     private final CommissionEngine commissionEngine;
+    private PlatformLedgerService platformLedger;
     private final ShortTransactions shortTx;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
     private final IdempotencyService idempotency;
 
     public CashoutService(
@@ -446,7 +453,10 @@ public class CashoutService {
             Map<String, Object> txn = transactionService.getById(txnId);
             UUID walletId = (UUID) txn.get("wallet_id");
             WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
-            ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, "UPI Cashout settlement");
+            UUID group = ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, "UPI Cashout settlement");
+            if (platformLedger != null) {
+                platformLedger.postBank(txnId, group, "SETTLEMENT", "CREDIT", amount, "UPI cashpoint received from bank");
+            }
             walletService.adjustCache(walletId, amount, BigDecimal.ZERO);
             commissionEngine.creditRewards(txnId, agentId, "CASHOUT_UPI", amount);
         }
@@ -518,7 +528,10 @@ public class CashoutService {
                 Map<String, Object> txn = transactionService.getById(txnId);
                 UUID walletId = (UUID) txn.get("wallet_id");
                 WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
-                ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, "UPI Cashout bank reversal");
+                UUID group = ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, "UPI Cashout bank reversal");
+                if (platformLedger != null) {
+                    platformLedger.postBank(txnId, group, "REVERSAL", "DEBIT", amount, "UPI cashpoint returned to bank");
+                }
                 walletService.adjustCache(walletId, amount.negate(), BigDecimal.ZERO);
             }
         } else {

@@ -44,11 +44,14 @@ import org.springframework.stereotype.Service;
 /**
  * Domestic Money Transfer (DMT) domain service orchestrating:
  * <ul>
- *   <li>Strict Merchant {@code FULL_KYC} + Business/Agreement verification</li>
- *   <li>Remitter Profile lookup &amp; permanent system-wide one-time Remitter eKYC ({@code ₹0} fee)</li>
- *   <li>OTP-verified Beneficiary Registration &amp; Deletion</li>
- *   <li>3.0 km shop geo-fencing, Admin/property surcharge quotes, {@code ShortTransactions} holds, and {@code IMPS}/{@code NEFT} execution</li>
- *   <li>Webhook-free {@code POST /reports/txnStatus} status check &amp; post-settlement reconfirmation</li>
+ * <li>Strict Merchant {@code FULL_KYC} + Business/Agreement verification</li>
+ * <li>Remitter Profile lookup &amp; permanent system-wide one-time Remitter
+ * eKYC ({@code ₹0} fee)</li>
+ * <li>OTP-verified Beneficiary Registration &amp; Deletion</li>
+ * <li>3.0 km shop geo-fencing, Admin/property surcharge quotes,
+ * {@code ShortTransactions} holds, and {@code IMPS}/{@code NEFT} execution</li>
+ * <li>Webhook-free {@code POST /reports/txnStatus} status check &amp;
+ * post-settlement reconfirmation</li>
  * </ul>
  */
 @Service
@@ -59,7 +62,8 @@ public class DmtCasaService {
     private static final DateTimeFormatter IPAY_DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Duration SESSION_TTL = Duration.ofMinutes(15);
 
-    private record GeoCheck(BigDecimal lat, BigDecimal lng, BigDecimal distanceKm) {}
+    private record GeoCheck(BigDecimal lat, BigDecimal lng, BigDecimal distanceKm) {
+    }
 
     private final JdbcTemplate jdbc;
     private final VerificationGate verification;
@@ -129,7 +133,8 @@ public class DmtCasaService {
         String last4 = aadhaar12.substring(8);
 
         Map<String, Object> sender = findOrCreateSender(me.userId(), route.channel(), mobile);
-        if (Boolean.TRUE.equals(sender.get("ekyc_verified")) && "ACTIVE".equalsIgnoreCase(str(sender.get("provider_status")))) {
+        if (Boolean.TRUE.equals(sender.get("ekyc_verified"))
+                && "ACTIVE".equalsIgnoreCase(str(sender.get("provider_status")))) {
             return queryRemitter(me, mobile);
         }
 
@@ -207,7 +212,8 @@ public class DmtCasaService {
         String wadh = firstNonBlank(str(session.get("pid_wadh")), InstantPayDmtAdapter.DEFAULT_EKYC_WADH);
 
         ProviderModels.DmtOtpChallenge res;
-        try (var ignored = EmeraldTraceContext.open(me.userId(), "DMT_REMITTER_OTP_VERIFY", str(session.get("external_ref")))) {
+        try (var ignored = EmeraldTraceContext.open(me.userId(), "DMT_REMITTER_OTP_VERIFY",
+                str(session.get("external_ref")))) {
             res = route.port().verifyRemitterRegistration(route.channel(), mobile, otp, refKey);
         }
         if (!res.success()) {
@@ -389,7 +395,8 @@ public class DmtCasaService {
                     """, mobile);
         });
 
-        // Immediately fetch the newly activated remitter profile (limits, referenceKey, beneficiaries)
+        // Immediately fetch the newly activated remitter profile (limits, referenceKey,
+        // beneficiaries)
         return queryRemitter(me, mobile);
     }
 
@@ -508,7 +515,8 @@ public class DmtCasaService {
 
         ProviderModels.DmtOtpChallenge res;
         try (var ignored = EmeraldTraceContext.open(me.userId(), "DMT_BENE_VERIFY", null)) {
-            res = route.port().verifyBeneficiaryRegistration(route.channel(), remitterMobile, providerBeneId, otp, refKey);
+            res = route.port().verifyBeneficiaryRegistration(route.channel(), remitterMobile, providerBeneId, otp,
+                    refKey);
         }
         if (!res.success()) {
             String msg = EmeraldMessageSanitizer.sanitize(
@@ -586,7 +594,8 @@ public class DmtCasaService {
         return out;
     }
 
-    public Map<String, Object> confirmDeleteBeneficiary(AuthPrincipal me, UUID beneficiaryId, UUID sessionId, String otpRaw) {
+    public Map<String, Object> confirmDeleteBeneficiary(AuthPrincipal me, UUID beneficiaryId, UUID sessionId,
+            String otpRaw) {
         ProviderDispatch.RoutedDmt route = requireDmtReady(me);
         Map<String, Object> bene = loadOwnedBeneficiary(beneficiaryId, me.userId());
         String otp = validateOtp(otpRaw);
@@ -612,7 +621,8 @@ public class DmtCasaService {
 
         shortTx.required(() -> {
             jdbc.update("UPDATE dmt_bene_otp_sessions SET consumed_at = now() WHERE id = ?", sessionId);
-            jdbc.update("UPDATE dmt_beneficiaries SET deleted_at = now(), updated_at = now() WHERE id = ?", beneficiaryId);
+            jdbc.update("UPDATE dmt_beneficiaries SET deleted_at = now(), updated_at = now() WHERE id = ?",
+                    beneficiaryId);
         });
         return Map.of("deleted", true, "beneficiaryId", beneficiaryId, "message", "Beneficiary deleted.");
     }
@@ -650,7 +660,8 @@ public class DmtCasaService {
         BigDecimal amount = validateTransferAmount(rawAmount, sender);
         String mode = validateTransferMode(transferModeRaw, sender, bene);
 
-        // Pre-validate retailer MAIN wallet balance (amount + surcharge) before sending SMS OTP
+        // Pre-validate retailer MAIN wallet balance (amount + surcharge) before sending
+        // SMS OTP
         DmtCasaLedger.Quote quote = shortTx.required(() -> ledger.quote(me.userId(), amount));
 
         String remitterMobile = str(sender.get("mobile"));
@@ -737,7 +748,8 @@ public class DmtCasaService {
                     otp,
                     hold.externalRef()));
         } catch (RuntimeException ex) {
-            log.warn("DMT provider call inconclusive txnId={} ref={}: {}", hold.txnId(), hold.externalRef(), ex.getMessage());
+            log.warn("DMT provider call inconclusive txnId={} ref={}: {}", hold.txnId(), hold.externalRef(),
+                    ex.getMessage());
             txRes = new ProviderModels.DmtTransferResult(
                     ProviderModels.DmtTransferOutcome.PENDING,
                     "TIMEOUT",
@@ -776,8 +788,10 @@ public class DmtCasaService {
     }
 
     /**
-     * Webhook-free status check &amp; reconfirmation via {@code POST /reports/txnStatus}.
-     * Supports both open ({@code HOLD}/{@code PENDING}) transfers and settled ({@code SUCCESS}) transfers.
+     * Webhook-free status check &amp; reconfirmation via
+     * {@code POST /reports/txnStatus}.
+     * Supports both open ({@code HOLD}/{@code PENDING}) transfers and settled
+     * ({@code SUCCESS}) transfers.
      */
     public Map<String, Object> reconcileByTransactionId(UUID txnId, boolean force) {
         Map<String, Object> row = ledger.loadTransferRow(txnId);
@@ -803,7 +817,8 @@ public class DmtCasaService {
                 : LocalDate.now(IST).toString();
 
         ProviderModels.DmtTransferStatus upstream;
-        try (var ignored = EmeraldTraceContext.open((UUID) row.get("agent_user_id"), "DMT_STATUS_RECONFIRM", externalRef)) {
+        try (var ignored = EmeraldTraceContext.open((UUID) row.get("agent_user_id"), "DMT_STATUS_RECONFIRM",
+                externalRef)) {
             ServiceProviderRouter.RoutedChannel ch = new ServiceProviderRouter.RoutedChannel(
                     (UUID) row.get("channel_id"),
                     "",
@@ -904,7 +919,8 @@ public class DmtCasaService {
                 senderId);
 
         if (isActive) {
-            // Propagate one-time eKYC flag to any sibling rows for the same remitter mobile across outlets
+            // Propagate one-time eKYC flag to any sibling rows for the same remitter mobile
+            // across outlets
             jdbc.update("""
                     UPDATE dmt_senders
                        SET kyc_level = 'FULL_KYC',
@@ -972,7 +988,8 @@ public class DmtCasaService {
             for (Map<String, Object> r : localRows) {
                 String pid = str(r.get("provider_bene_id"));
                 if (!pid.isEmpty() && !seenIds.contains(pid)) {
-                    jdbc.update("UPDATE dmt_beneficiaries SET deleted_at = now(), updated_at = now() WHERE id = ?", r.get("id"));
+                    jdbc.update("UPDATE dmt_beneficiaries SET deleted_at = now(), updated_at = now() WHERE id = ?",
+                            r.get("id"));
                 }
             }
         }
@@ -992,7 +1009,8 @@ public class DmtCasaService {
         String name = firstNonBlank(nameRaw, "Beneficiary");
         String ifsc = DmtCasaTexts.ifsc(ifscRaw);
         String rawAcc = accountRaw == null ? "" : accountRaw.trim();
-        boolean unmasked = !rawAcc.isEmpty() && !rawAcc.contains("X") && !rawAcc.contains("x") && !rawAcc.contains("•") && !rawAcc.contains("*");
+        boolean unmasked = !rawAcc.isEmpty() && !rawAcc.contains("X") && !rawAcc.contains("x") && !rawAcc.contains("•")
+                && !rawAcc.contains("*");
         String last4 = DmtCasaTexts.last4(rawAcc);
         String masked = "••••" + last4;
         String encAcc = unmasked ? fieldCipher.encrypt(rawAcc) : null;
@@ -1141,7 +1159,8 @@ public class DmtCasaService {
             if (!rows.isEmpty()) {
                 return rows.get(0);
             }
-            // Inherit one-time eKYC flag if this remitter already verified anywhere in GFinPay
+            // Inherit one-time eKYC flag if this remitter already verified anywhere in
+            // GFinPay
             List<Map<String, Object>> global = jdbc.queryForList("""
                     SELECT full_name, first_name, last_name, city, pincode, ovd_last4, ekyc_verified, ekyc_verified_at
                       FROM dmt_senders
@@ -1172,7 +1191,8 @@ public class DmtCasaService {
                     channel.providerCode(),
                     channel.outletCode(),
                     globalVerified ? "ACTIVE" : "REGISTRATION_REQUIRED");
-            return jdbc.queryForMap("SELECT * FROM dmt_senders WHERE registered_by = ? AND mobile = ?", agentId, mobile);
+            return jdbc.queryForMap("SELECT * FROM dmt_senders WHERE registered_by = ? AND mobile = ?", agentId,
+                    mobile);
         });
     }
 
@@ -1258,15 +1278,19 @@ public class DmtCasaService {
                 : dmtProps.maxPerTxn();
         if (amount.compareTo(min) < 0 || amount.compareTo(perTxnCap) > 0) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_DMT_AMOUNT",
-                    "Transfer amount must be between ₹" + min.toPlainString() + " and ₹" + perTxnCap.toPlainString() + ".");
+                    "Transfer amount must be between ₹" + min.toPlainString() + " and ₹" + perTxnCap.toPlainString()
+                            + ".");
         }
         if (sender.get("daily_limit_available") instanceof BigDecimal dailyAvail && amount.compareTo(dailyAvail) > 0) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "DAILY_LIMIT_EXCEEDED",
-                    "Transfer exceeds remitter's available daily limit (₹" + dailyAvail.setScale(2, RoundingMode.HALF_UP) + ").");
+                    "Transfer exceeds remitter's available daily limit (₹"
+                            + dailyAvail.setScale(2, RoundingMode.HALF_UP) + ").");
         }
-        if (sender.get("monthly_limit_available") instanceof BigDecimal monthlyAvail && amount.compareTo(monthlyAvail) > 0) {
+        if (sender.get("monthly_limit_available") instanceof BigDecimal monthlyAvail
+                && amount.compareTo(monthlyAvail) > 0) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "MONTHLY_LIMIT_EXCEEDED",
-                    "Transfer exceeds remitter's available monthly limit (₹" + monthlyAvail.setScale(2, RoundingMode.HALF_UP) + ").");
+                    "Transfer exceeds remitter's available monthly limit (₹"
+                            + monthlyAvail.setScale(2, RoundingMode.HALF_UP) + ").");
         }
         return amount;
     }
@@ -1345,13 +1369,14 @@ public class DmtCasaService {
         double dLon = Math.toRadians(lon2 - lon1);
         double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
                 + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
-                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+                        * Math.sin(dLon / 2) * Math.sin(dLon / 2);
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0.0, 1.0 - a)));
         return r * c;
     }
 
     private static BigDecimal parseCoordinate(String raw, boolean latitude) {
-        if (raw == null || raw.isBlank()) return null;
+        if (raw == null || raw.isBlank())
+            return null;
         try {
             BigDecimal bd = new BigDecimal(raw.trim());
             double d = bd.doubleValue();
@@ -1416,7 +1441,8 @@ public class DmtCasaService {
     }
 
     private static Integer parseIntOrNull(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+        if (raw == null || raw.isBlank())
+            return null;
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {

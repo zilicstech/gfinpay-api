@@ -27,16 +27,21 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * Direct HTTP client for InstantPay APIs ({@code https://api.instantpay.in}) covering:
- * Merchant Onboarding ({@code minKyc}, {@code addBankAccount}, {@code outlet/list}),
- * Biometric &amp; OTP Registration ({@code biometricKycStatus}, {@code register}, {@code registerationVerify}, {@code biometricKyc}),
+ * Direct HTTP client for InstantPay APIs ({@code https://api.instantpay.in})
+ * covering:
+ * Merchant Onboarding ({@code minKyc}, {@code addBankAccount},
+ * {@code outlet/list}),
+ * Biometric &amp; OTP Registration ({@code biometricKycStatus},
+ * {@code register}, {@code registerationVerify}, {@code biometricKyc}),
  * UPI-to-Cashout ({@code fi/uatm/generateQr}, {@code fi/uatm/qrStatus}), and
- * Bank Account Settlement Payouts ({@code payments/payout}, {@code payments/payout/banks}, {@code reports/txnStatus}).
+ * Bank Account Settlement Payouts ({@code payments/payout},
+ * {@code payments/payout/banks}, {@code reports/txnStatus}).
  */
 @Component
 public class InstantPayClient {
 
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
 
     public record MinKycRequest(
             String mobile,
@@ -51,8 +56,8 @@ public class InstantPayClient {
             String dateOfBirth,
             String latitude,
             String longitude,
-            String gstin
-    ) {}
+            String gstin) {
+    }
 
     public record MinKycResponse(
             boolean success,
@@ -63,16 +68,16 @@ public class InstantPayClient {
             String ipayUuid,
             String orderId,
             String environment,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record BankSyncResponse(
             boolean synced,
             String statusCode,
             String message,
             String ipayUuid,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record OutletSummary(
             String outletId,
@@ -81,16 +86,16 @@ public class InstantPayClient {
             String email,
             String pan,
             boolean kycStatus,
-            boolean active
-    ) {}
+            boolean active) {
+    }
 
     public record OutletListResponse(
             boolean success,
             String statusCode,
             String message,
             List<OutletSummary> records,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record BiometricStatusResponse(
             boolean success,
@@ -104,8 +109,8 @@ public class InstantPayClient {
             String pidOptionWadh,
             String outletAadhaarMasked,
             String bankName,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record OtpRegistrationResponse(
             boolean otpSent,
@@ -114,8 +119,8 @@ public class InstantPayClient {
             String referenceKey,
             String referenceKeyType,
             String validity,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record GenericResponse(
             boolean success,
@@ -125,8 +130,8 @@ public class InstantPayClient {
             String orderId,
             String ipayUuid,
             Map<String, Object> data,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record UatmQrResponse(
             boolean success,
@@ -140,8 +145,8 @@ public class InstantPayClient {
             String expiryDt,
             String qrCreatedDt,
             String payableValue,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record UatmStatusResponse(
             boolean success,
@@ -153,8 +158,8 @@ public class InstantPayClient {
             String operatorId,
             String payerVpa,
             String payerName,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record PayoutPayRequest(
             String payeeName,
@@ -165,8 +170,8 @@ public class InstantPayClient {
             String externalRef,
             String latitude,
             String longitude,
-            String remarks
-    ) {}
+            String remarks) {
+    }
 
     public record PayoutResponse(
             String outcome,
@@ -175,8 +180,8 @@ public class InstantPayClient {
             String message,
             String txnId,
             String utr,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record AepsBankItem(
             String bankId,
@@ -184,16 +189,16 @@ public class InstantPayClient {
             String name,
             boolean aepsEnabled,
             BigDecimal cwOtpMin,
-            Integer failureRatePct
-    ) {}
+            Integer failureRatePct) {
+    }
 
     public record AepsBankListResponse(
             boolean success,
             String statusCode,
             String message,
             List<AepsBankItem> banks,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record AepsOutletLoginResponse(
             boolean loggedIn,
@@ -207,8 +212,8 @@ public class InstantPayClient {
             boolean faceAuthAvailable,
             boolean irisAuthAvailable,
             String providerTxnId,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record AepsTxnOtpResponse(
             boolean success,
@@ -220,8 +225,8 @@ public class InstantPayClient {
             String message,
             String referenceKey,
             String validity,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record AepsTxnResponse(
             String outcome,
@@ -242,8 +247,8 @@ public class InstantPayClient {
             String transactionMode,
             Boolean isOnusTxn,
             List<Map<String, Object>> miniStatement,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record TxnStatusResponse(
             String outcome,
@@ -252,8 +257,8 @@ public class InstantPayClient {
             String message,
             String txnId,
             String utr,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record DmtBankItemResponse(
             String bankId,
@@ -263,16 +268,16 @@ public class InstantPayClient {
             boolean impsEnabled,
             boolean neftEnabled,
             Integer impsFailureRate,
-            Integer neftFailureRate
-    ) {}
+            Integer neftFailureRate) {
+    }
 
     public record DmtBankListResponse(
             boolean success,
             String statusCode,
             String message,
             List<DmtBankItemResponse> banks,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record DmtBeneficiaryData(
             String id,
@@ -281,8 +286,8 @@ public class InstantPayClient {
             String ifsc,
             String bank,
             String beneficiaryMobileNumber,
-            String verificationDt
-    ) {}
+            String verificationDt) {
+    }
 
     public record DmtRemitterProfileResponse(
             String statusCode,
@@ -307,8 +312,8 @@ public class InstantPayClient {
             String referenceKey,
             String pidOptionWadh,
             List<DmtBeneficiaryData> beneficiaries,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record DmtChallengeResponse(
             boolean networkError,
@@ -320,8 +325,8 @@ public class InstantPayClient {
             String validity,
             String orderId,
             Map<String, Object> data,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     public record DmtTxnPayRequest(
             String remitterMobileNumber,
@@ -333,8 +338,8 @@ public class InstantPayClient {
             String longitude,
             String referenceKey,
             String otp,
-            String externalRef
-    ) {}
+            String externalRef) {
+    }
 
     public record DmtTxnResponse(
             boolean networkError,
@@ -346,8 +351,8 @@ public class InstantPayClient {
             String txnReferenceId,
             String txnValue,
             String poolAmount,
-            Map<String, Object> raw
-    ) {}
+            Map<String, Object> raw) {
+    }
 
     private final InstantPayProperties props;
     private final ObjectMapper mapper;
@@ -399,7 +404,8 @@ public class InstantPayClient {
         body.put("longitude", scale4(req.longitude(), "72.8777"));
         body.put("gstin", req.gstin() == null ? "" : req.gstin().trim());
 
-        RawCall res = execute("POST", "/user/outlet/signup/minKyc", null, body, Duration.ofSeconds(30), "ONBOARD_MIN_KYC", null);
+        RawCall res = execute("POST", "/user/outlet/signup/minKyc", null, body, Duration.ofSeconds(30),
+                "ONBOARD_MIN_KYC", null);
         Map<String, Object> data = asMap(res.parsed.get("data"));
         String statusCode = str(res.parsed.get("statuscode"));
         String outletId = str(data.get("outletId"));
@@ -432,14 +438,16 @@ public class InstantPayClient {
         body.put("latitude", scale4(latitude, "19.0760"));
         body.put("longitude", scale4(longitude, "72.8777"));
 
-        RawCall res = execute("POST", "/user/outlet/signup/addBankAccount", null, body, Duration.ofSeconds(30), "ONBOARD_ADD_BANK", null);
+        RawCall res = execute("POST", "/user/outlet/signup/addBankAccount", null, body, Duration.ofSeconds(30),
+                "ONBOARD_ADD_BANK", null);
         String statusCode = str(res.parsed.get("statuscode"));
         String message = str(res.parsed.get("status"));
         boolean synced = "TXN".equalsIgnoreCase(statusCode);
         return new BankSyncResponse(synced, statusCode, message, str(res.parsed.get("ipay_uuid")), res.parsed);
     }
 
-    public OutletListResponse listOutlets(int pageNumber, int recordsPerPage, Integer outletId, String mobile, String pan) {
+    public OutletListResponse listOutlets(int pageNumber, int recordsPerPage, Integer outletId, String mobile,
+            String pan) {
         Map<String, Object> pagination = new LinkedHashMap<>();
         pagination.put("pageNumber", Math.max(1, pageNumber));
         pagination.put("recordsPerPage", String.valueOf(Math.max(1, Math.min(100, recordsPerPage))));
@@ -490,7 +498,8 @@ public class InstantPayClient {
         if (!gw.isBlank()) {
             body.put("gw", gw);
         }
-        RawCall res = execute("POST", "/user/outlet/signup/biometricKycStatus", outletId, body, Duration.ofSeconds(25), "EKYC_STATUS", null);
+        RawCall res = execute("POST", "/user/outlet/signup/biometricKycStatus", outletId, body, Duration.ofSeconds(25),
+                "EKYC_STATUS", null);
         String statusCode = str(res.parsed.get("statuscode"));
         String actCode = str(res.parsed.get("actcode"));
         Map<String, Object> data = asMap(res.parsed.get("data"));
@@ -511,7 +520,8 @@ public class InstantPayClient {
 
     public OtpRegistrationResponse registerOutletOtp(String outletId, String referenceKey) {
         Map<String, Object> body = Map.of("referenceKey", nonBlank(referenceKey, ""));
-        RawCall res = execute("POST", "/user/outlet/register", outletId, body, Duration.ofSeconds(25), "OUTLET_REGISTER_OTP", null);
+        RawCall res = execute("POST", "/user/outlet/register", outletId, body, Duration.ofSeconds(25),
+                "OUTLET_REGISTER_OTP", null);
         String statusCode = str(res.parsed.get("statuscode"));
         Map<String, Object> data = asMap(res.parsed.get("data"));
         boolean sent = "OTP".equalsIgnoreCase(statusCode) || "TXN".equalsIgnoreCase(statusCode);
@@ -529,7 +539,8 @@ public class InstantPayClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("referenceKey", nonBlank(referenceKey, ""));
         body.put("otp", nonBlank(otp, ""));
-        RawCall res = execute("POST", "/user/outlet/registerationVerify", outletId, body, Duration.ofSeconds(25), "OUTLET_REGISTER_VERIFY", null);
+        RawCall res = execute("POST", "/user/outlet/registerationVerify", outletId, body, Duration.ofSeconds(25),
+                "OUTLET_REGISTER_VERIFY", null);
         String statusCode = str(res.parsed.get("statuscode"));
         return new GenericResponse(
                 "TXN".equalsIgnoreCase(statusCode),
@@ -556,7 +567,8 @@ public class InstantPayClient {
         body.put("externalRef", nonBlank(externalRef, ""));
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/user/outlet/signup/biometricKyc", outletId, body, Duration.ofSeconds(45), "EKYC_BIOMETRIC_SUBMIT", externalRef);
+        RawCall res = execute("POST", "/user/outlet/signup/biometricKyc", outletId, body, Duration.ofSeconds(45),
+                "EKYC_BIOMETRIC_SUBMIT", externalRef);
         String statusCode = str(res.parsed.get("statuscode"));
         return new GenericResponse(
                 "TXN".equalsIgnoreCase(statusCode),
@@ -583,7 +595,8 @@ public class InstantPayClient {
         body.put("amount", nonBlank(amount, "100"));
         body.put("externalRef", nonBlank(externalRef, ""));
 
-        RawCall res = execute("POST", "/fi/uatm/generateQr", outletId, body, Duration.ofSeconds(30), "UATM_GENERATE_QR", externalRef);
+        RawCall res = execute("POST", "/fi/uatm/generateQr", outletId, body, Duration.ofSeconds(30), "UATM_GENERATE_QR",
+                externalRef);
         String statusCode = str(res.parsed.get("statuscode"));
         Map<String, Object> data = asMap(res.parsed.get("data"));
         String qrString = firstNonBlank(str(data.get("qrString")), str(data.get("qrMobile")));
@@ -607,7 +620,8 @@ public class InstantPayClient {
 
     public UatmStatusResponse checkUatmQrStatus(String outletId, String ipayId) {
         Map<String, Object> body = Map.of("ipayId", nonBlank(ipayId, ""));
-        RawCall res = execute("POST", "/fi/uatm/qrStatus", outletId, body, Duration.ofSeconds(25), "UATM_QR_STATUS", null);
+        RawCall res = execute("POST", "/fi/uatm/qrStatus", outletId, body, Duration.ofSeconds(25), "UATM_QR_STATUS",
+                null);
         String statusCode = str(res.parsed.get("statuscode"));
         Map<String, Object> data = asMap(res.parsed.get("data"));
         Map<String, Object> payer = asMap(data.get("payer"));
@@ -625,7 +639,8 @@ public class InstantPayClient {
     }
 
     public GenericResponse listPayoutBanks() {
-        RawCall res = execute("GET", "/payments/payout/banks", null, null, Duration.ofSeconds(25), "PAYOUT_BANK_LIST", null);
+        RawCall res = execute("GET", "/payments/payout/banks", null, null, Duration.ofSeconds(25), "PAYOUT_BANK_LIST",
+                null);
         String statusCode = str(res.parsed.get("statuscode"));
         return new GenericResponse(
                 "TXN".equalsIgnoreCase(statusCode),
@@ -666,7 +681,8 @@ public class InstantPayClient {
                 ? outletId.trim()
                 : null;
 
-        RawCall res = execute("POST", "/payments/payout", headerOutlet, body, Duration.ofSeconds(55), "PAYOUT_EXECUTE", req.externalRef());
+        RawCall res = execute("POST", "/payments/payout", headerOutlet, body, Duration.ofSeconds(55), "PAYOUT_EXECUTE",
+                req.externalRef());
         if (res.networkError) {
             return new PayoutResponse("PENDING", "TIMEOUT", "", "Awaiting bank confirmation", "", "", res.parsed);
         }
@@ -716,7 +732,8 @@ public class InstantPayClient {
                 items.add(new AepsBankItem(bankId, iin, name, enabled, cwOtpMin, failRate));
             }
         }
-        return new AepsBankListResponse("TXN".equalsIgnoreCase(statusCode) && !items.isEmpty(), statusCode, message, items, res.parsed);
+        return new AepsBankListResponse("TXN".equalsIgnoreCase(statusCode) && !items.isEmpty(), statusCode, message,
+                items, res.parsed);
     }
 
     public AepsOutletLoginResponse checkAepsOutletLoginStatus(String outletId, String serviceType) {
@@ -724,7 +741,8 @@ public class InstantPayClient {
         if (serviceType != null && !serviceType.isBlank()) {
             body.put("type", serviceType.trim());
         }
-        RawCall res = execute("POST", "/fi/aeps/outletLoginStatus", outletId, body, Duration.ofSeconds(25), "AEPS_LOGIN_STATUS", null);
+        RawCall res = execute("POST", "/fi/aeps/outletLoginStatus", outletId, body, Duration.ofSeconds(25),
+                "AEPS_LOGIN_STATUS", null);
         return parseAepsOutletLoginResponse(res);
     }
 
@@ -744,7 +762,8 @@ public class InstantPayClient {
         body.put("captureType", nonBlank(captureType, "FINGER").toUpperCase(Locale.ROOT));
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/fi/aeps/outletLogin", outletId, body, Duration.ofSeconds(45), "AEPS_OUTLET_LOGIN", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/outletLogin", outletId, body, Duration.ofSeconds(45),
+                "AEPS_OUTLET_LOGIN", externalRef);
         return parseAepsOutletLoginResponse(res);
     }
 
@@ -796,7 +815,8 @@ public class InstantPayClient {
         body.put("amount", amountRupees);
         body.put("mobile", normalizeMobile10(mobile));
 
-        RawCall res = execute("POST", "/fi/aeps/transactionOtp", outletId, body, Duration.ofSeconds(30), "AEPS_TXN_OTP", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/transactionOtp", outletId, body, Duration.ofSeconds(30), "AEPS_TXN_OTP",
+                externalRef);
         String statusCode = str(res.parsed.get("statuscode")).toUpperCase(Locale.ROOT);
         String actCode = str(res.parsed.get("actcode")).toUpperCase(Locale.ROOT);
         String message = str(res.parsed.get("status"));
@@ -840,7 +860,8 @@ public class InstantPayClient {
         body.put("referenceKey", referenceKey == null ? "" : referenceKey.trim());
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/fi/aeps/cashWithdrawal", outletId, body, Duration.ofSeconds(50), "AEPS_CASH_WITHDRAWAL", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/cashWithdrawal", outletId, body, Duration.ofSeconds(50),
+                "AEPS_CASH_WITHDRAWAL", externalRef);
         return parseAepsTxnResponse(res);
     }
 
@@ -862,7 +883,8 @@ public class InstantPayClient {
         body.put("captureType", nonBlank(captureType, "FINGER").toUpperCase(Locale.ROOT));
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/fi/aeps/balanceInquiry", outletId, body, Duration.ofSeconds(45), "AEPS_BALANCE_INQUIRY", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/balanceInquiry", outletId, body, Duration.ofSeconds(45),
+                "AEPS_BALANCE_INQUIRY", externalRef);
         return parseAepsTxnResponse(res);
     }
 
@@ -884,7 +906,8 @@ public class InstantPayClient {
         body.put("captureType", nonBlank(captureType, "FINGER").toUpperCase(Locale.ROOT));
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/fi/aeps/miniStatement", outletId, body, Duration.ofSeconds(45), "AEPS_MINI_STATEMENT", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/miniStatement", outletId, body, Duration.ofSeconds(45),
+                "AEPS_MINI_STATEMENT", externalRef);
         return parseAepsTxnResponse(res);
     }
 
@@ -908,7 +931,8 @@ public class InstantPayClient {
         body.put("captureType", nonBlank(captureType, "FINGER").toUpperCase(Locale.ROOT));
         body.put("biometricData", biometricData25);
 
-        RawCall res = execute("POST", "/fi/aeps/cashDeposit", outletId, body, Duration.ofSeconds(50), "AEPS_CASH_DEPOSIT", externalRef);
+        RawCall res = execute("POST", "/fi/aeps/cashDeposit", outletId, body, Duration.ofSeconds(50),
+                "AEPS_CASH_DEPOSIT", externalRef);
         return parseAepsTxnResponse(res);
     }
 
@@ -927,13 +951,14 @@ public class InstantPayClient {
 
         boolean dormant = "OUI".equalsIgnoreCase(statusCode);
         boolean loginRequired = "LOGINREQUIRED".equalsIgnoreCase(actCode)
-                || (!"TXN".equals(statusCode) && (lowerMsg.contains("2fa") || lowerMsg.contains("outlet login") || lowerMsg.contains("biometric auth")));
+                || (!"TXN".equals(statusCode) && (lowerMsg.contains("2fa") || lowerMsg.contains("outlet login")
+                        || lowerMsg.contains("biometric auth")));
         boolean bioMismatch = !"TXN".equals(statusCode)
                 && ("U3".equalsIgnoreCase(statusCode)
-                || "300".equals(str(res.parsed.get("internalCode")))
-                || lowerMsg.contains("biometric data did not match")
-                || lowerMsg.contains("biometric mismatch")
-                || lowerMsg.contains("fingerprint did not match"));
+                        || "300".equals(str(res.parsed.get("internalCode")))
+                        || lowerMsg.contains("biometric data did not match")
+                        || lowerMsg.contains("biometric mismatch")
+                        || lowerMsg.contains("fingerprint did not match"));
 
         String outcome;
         if ("TXN".equals(statusCode) && !loginRequired) {
@@ -984,7 +1009,8 @@ public class InstantPayClient {
         body.put("transactionDate", nonBlank(transactionDate, ""));
         body.put("externalRef", nonBlank(externalRef, ""));
 
-        RawCall res = execute("POST", "/reports/txnStatus", null, body, Duration.ofSeconds(30), "REPORTS_TXN_STATUS", externalRef);
+        RawCall res = execute("POST", "/reports/txnStatus", null, body, Duration.ofSeconds(30), "REPORTS_TXN_STATUS",
+                externalRef);
         if (res.networkError) {
             return new TxnStatusResponse("PENDING", "TIMEOUT", "", "Status check timed out", "", "", res.parsed);
         }
@@ -1023,7 +1049,8 @@ public class InstantPayClient {
 
     public DmtBankListResponse listDmtBanks(String outletId) {
         String headerOutlet = (outletId != null && !outletId.isBlank()) ? outletId.trim() : null;
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/banks", headerOutlet, "\"\"", Duration.ofSeconds(30), "DMT_BANKS", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/banks", headerOutlet, "\"\"", Duration.ofSeconds(30),
+                "DMT_BANKS", null);
         String statusCode = str(res.parsed.get("statuscode"));
         String message = str(res.parsed.get("status"));
         List<DmtBankItemResponse> banks = new ArrayList<>();
@@ -1045,7 +1072,8 @@ public class InstantPayClient {
                 banks.add(new DmtBankItemResponse(bankId, name, ifscAlias, ifscGlobal, imps, neft, impsFail, neftFail));
             }
         }
-        return new DmtBankListResponse("TXN".equalsIgnoreCase(statusCode) && !banks.isEmpty(), statusCode, message, banks, res.parsed);
+        return new DmtBankListResponse("TXN".equalsIgnoreCase(statusCode) && !banks.isEmpty(), statusCode, message,
+                banks, res.parsed);
     }
 
     public DmtRemitterProfileResponse fetchDmtRemitterProfile(
@@ -1058,7 +1086,8 @@ public class InstantPayClient {
         body.put("txnMode", nonBlank(txnMode, "ALL").toUpperCase(Locale.ROOT));
         body.put("iftEnable", nonBlank(iftEnable, "YES").toUpperCase(Locale.ROOT));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterProfile", outletId, body, Duration.ofSeconds(25), "DMT_REMITTER_PROFILE", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterProfile", outletId, body,
+                Duration.ofSeconds(25), "DMT_REMITTER_PROFILE", null);
         String statusCode = str(res.parsed.get("statuscode")).toUpperCase(Locale.ROOT);
         String actCode = str(res.parsed.get("actcode")).toUpperCase(Locale.ROOT);
         String message = str(res.parsed.get("status"));
@@ -1138,7 +1167,8 @@ public class InstantPayClient {
         body.put("encryptedAadhaar", encAadhaar);
         body.put("referenceKey", nonBlank(referenceKey, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterRegistration", outletId, body, Duration.ofSeconds(30), "DMT_REMITTER_REGISTER", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterRegistration", outletId, body,
+                Duration.ofSeconds(30), "DMT_REMITTER_REGISTER", null);
         return parseDmtChallenge(res);
     }
 
@@ -1152,7 +1182,8 @@ public class InstantPayClient {
         body.put("otp", nonBlank(otp, ""));
         body.put("referenceKey", nonBlank(referenceKey, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterRegistrationVerify", outletId, body, Duration.ofSeconds(25), "DMT_REMITTER_VERIFY", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterRegistrationVerify", outletId, body,
+                Duration.ofSeconds(25), "DMT_REMITTER_VERIFY", null);
         return parseDmtChallenge(res);
     }
 
@@ -1175,7 +1206,8 @@ public class InstantPayClient {
         body.put("captureType", nonBlank(captureType, "FINGER").toUpperCase(Locale.ROOT));
         body.put("biometricData", biometricData12);
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterKyc", outletId, body, Duration.ofSeconds(50), "DMT_REMITTER_EKYC", externalRef);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/remitterKyc", outletId, body, Duration.ofSeconds(50),
+                "DMT_REMITTER_EKYC", externalRef);
         return parseDmtChallenge(res);
     }
 
@@ -1197,7 +1229,8 @@ public class InstantPayClient {
         body.put("bankId", nonBlank(bankId, ""));
         body.put("name", nonBlank(name, "Beneficiary"));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryRegistration", outletId, body, Duration.ofSeconds(30), "DMT_BENE_REGISTER", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryRegistration", outletId, body,
+                Duration.ofSeconds(30), "DMT_BENE_REGISTER", null);
         return parseDmtChallenge(res);
     }
 
@@ -1213,7 +1246,8 @@ public class InstantPayClient {
         body.put("beneficiaryId", nonBlank(beneficiaryId, ""));
         body.put("referenceKey", nonBlank(referenceKey, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryRegistrationVerify", outletId, body, Duration.ofSeconds(25), "DMT_BENE_VERIFY", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryRegistrationVerify", outletId, body,
+                Duration.ofSeconds(25), "DMT_BENE_VERIFY", null);
         return parseDmtChallenge(res);
     }
 
@@ -1225,7 +1259,8 @@ public class InstantPayClient {
         body.put("remitterMobileNumber", normalizeMobile10(remitterMobile));
         body.put("beneficiaryId", nonBlank(beneficiaryId, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryDelete", outletId, body, Duration.ofSeconds(25), "DMT_BENE_DELETE", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryDelete", outletId, body,
+                Duration.ofSeconds(25), "DMT_BENE_DELETE", null);
         return parseDmtChallenge(res);
     }
 
@@ -1241,7 +1276,8 @@ public class InstantPayClient {
         body.put("otp", nonBlank(otp, ""));
         body.put("referenceKey", nonBlank(referenceKey, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryDeleteVerify", outletId, body, Duration.ofSeconds(25), "DMT_BENE_DELETE_VERIFY", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/beneficiaryDeleteVerify", outletId, body,
+                Duration.ofSeconds(25), "DMT_BENE_DELETE_VERIFY", null);
         return parseDmtChallenge(res);
     }
 
@@ -1255,7 +1291,8 @@ public class InstantPayClient {
         body.put("amount", formatTwoDecimalAmount(amount));
         body.put("referenceKey", nonBlank(referenceKey, ""));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/generateTransactionOtp", outletId, body, Duration.ofSeconds(25), "DMT_TXN_OTP", null);
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/generateTransactionOtp", outletId, body,
+                Duration.ofSeconds(25), "DMT_TXN_OTP", null);
         return parseDmtChallenge(res);
     }
 
@@ -1272,9 +1309,11 @@ public class InstantPayClient {
         body.put("otp", nonBlank(req.otp(), ""));
         body.put("externalRef", sanitizeAlphanumericRef(req.externalRef()));
 
-        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/transaction", outletId, body, Duration.ofSeconds(55), "DMT_TRANSACTION", req.externalRef());
+        RawCall res = execute("POST", "/fi/remit/out/domestic/v2/transaction", outletId, body, Duration.ofSeconds(55),
+                "DMT_TRANSACTION", req.externalRef());
         if (res.networkError) {
-            return new DmtTxnResponse(true, "TIMEOUT", "", "Awaiting bank confirmation", "", "", "", "", "", res.parsed);
+            return new DmtTxnResponse(true, "TIMEOUT", "", "Awaiting bank confirmation", "", "", "", "", "",
+                    res.parsed);
         }
         String statusCode = str(res.parsed.get("statuscode")).toUpperCase(Locale.ROOT);
         String actCode = str(res.parsed.get("actcode")).toUpperCase(Locale.ROOT);
@@ -1323,7 +1362,8 @@ public class InstantPayClient {
         }
     }
 
-    private record RawCall(int httpStatus, Map<String, Object> parsed, boolean networkError) {}
+    private record RawCall(int httpStatus, Map<String, Object> parsed, boolean networkError) {
+    }
 
     private RawCall execute(
             String method,
@@ -1335,7 +1375,8 @@ public class InstantPayClient {
             String explicitExternalRef) {
         Instant startedAt = Instant.now();
         long t0 = System.currentTimeMillis();
-        String callId = String.format("ipay_%x_%04x", startedAt.toEpochMilli(), ThreadLocalRandom.current().nextInt(0x10000));
+        String callId = String.format("ipay_%x_%04x", startedAt.toEpochMilli(),
+                ThreadLocalRandom.current().nextInt(0x10000));
         String requestId = MDC.get("requestId");
 
         EmeraldTraceContext.Snapshot trace = EmeraldTraceContext.current();
@@ -1383,7 +1424,8 @@ public class InstantPayClient {
         }
 
         try {
-            HttpResponse<String> response = http.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response = http.send(reqBuilder.build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             long latencyMs = System.currentTimeMillis() - t0;
             String rawResBody = response.body() == null ? "" : response.body();
             Map<String, Object> parsed = parseJsonMap(rawResBody);
@@ -1458,7 +1500,9 @@ public class InstantPayClient {
                         latencyMs,
                         startedAt));
             }
-            return new RawCall(0, Map.of("statuscode", "TIMEOUT", "status", nonBlank(ex.getMessage(), "Upstream network error")), true);
+            return new RawCall(0,
+                    Map.of("statuscode", "TIMEOUT", "status", nonBlank(ex.getMessage(), "Upstream network error")),
+                    true);
         }
     }
 
@@ -1471,7 +1515,8 @@ public class InstantPayClient {
             String xff = req.getHeader("X-Forwarded-For");
             if (xff != null && !xff.isBlank()) {
                 String ip = xff.split(",")[0].trim();
-                if (isPublicIpv4(ip)) return ip;
+                if (isPublicIpv4(ip))
+                    return ip;
             }
             String real = req.getHeader("X-Real-IP");
             if (real != null && isPublicIpv4(real.trim())) {
@@ -1527,7 +1572,8 @@ public class InstantPayClient {
         try {
             BigDecimal bd = new BigDecimal(raw.trim());
             BigDecimal stripped = bd.stripTrailingZeros();
-            return stripped.scale() <= 0 ? stripped.setScale(0, RoundingMode.HALF_UP).toPlainString() : bd.setScale(2, RoundingMode.HALF_UP).toPlainString();
+            return stripped.scale() <= 0 ? stripped.setScale(0, RoundingMode.HALF_UP).toPlainString()
+                    : bd.setScale(2, RoundingMode.HALF_UP).toPlainString();
         } catch (Exception e) {
             return raw.trim();
         }
@@ -1538,8 +1584,10 @@ public class InstantPayClient {
             return "M";
         }
         String u = raw.trim().toUpperCase(Locale.ROOT);
-        if (u.startsWith("F")) return "F";
-        if (u.startsWith("T") || u.startsWith("O")) return "T";
+        if (u.startsWith("F"))
+            return "F";
+        if (u.startsWith("T") || u.startsWith("O"))
+            return "T";
         return "M";
     }
 
@@ -1572,7 +1620,8 @@ public class InstantPayClient {
 
     private static Map<String, String> flattenHeaders(Map<String, List<String>> raw) {
         Map<String, String> out = new LinkedHashMap<>();
-        if (raw == null) return out;
+        if (raw == null)
+            return out;
         for (Map.Entry<String, List<String>> e : raw.entrySet()) {
             if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) {
                 out.put(e.getKey(), String.join(", ", e.getValue()));
@@ -1582,8 +1631,10 @@ public class InstantPayClient {
     }
 
     private static boolean truthy(Object val) {
-        if (val instanceof Boolean b) return b;
-        if (val instanceof Number n) return n.intValue() != 0;
+        if (val instanceof Boolean b)
+            return b;
+        if (val instanceof Number n)
+            return n.intValue() != 0;
         String s = str(val);
         return "true".equalsIgnoreCase(s) || "1".equals(s) || "yes".equalsIgnoreCase(s);
     }
@@ -1597,7 +1648,8 @@ public class InstantPayClient {
     }
 
     private static Integer parseNullableInt(String raw) {
-        if (raw == null || raw.isBlank()) return null;
+        if (raw == null || raw.isBlank())
+            return null;
         try {
             return Integer.parseInt(raw.trim());
         } catch (Exception e) {
@@ -1606,7 +1658,8 @@ public class InstantPayClient {
     }
 
     private static BigDecimal parseDecimalOrDefault(String raw, BigDecimal fallback) {
-        if (raw == null || raw.isBlank()) return fallback;
+        if (raw == null || raw.isBlank())
+            return fallback;
         try {
             return new BigDecimal(raw.trim());
         } catch (Exception e) {

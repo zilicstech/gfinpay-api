@@ -3,6 +3,7 @@ package com.fintech.dmt;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fintech.commission.CommissionEngine;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.platform.webhook.WebhookHandler;
@@ -29,6 +30,12 @@ public class DmtFinalizationService implements WebhookHandler {
     private final WalletService walletService;
     private final LedgerService ledgerService;
     private final CommissionEngine commissionEngine;
+    private PlatformLedgerService platformLedger;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
 
     public DmtFinalizationService(JdbcTemplate jdbc, TransactionService transactionService,
                                   WalletService walletService, LedgerService ledgerService,
@@ -73,6 +80,9 @@ public class DmtFinalizationService implements WebhookHandler {
                 }
                 WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
                 walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
+                if (platformLedger != null) {
+                    platformLedger.postBank(txnId, null, "PRINCIPAL", "DEBIT", amount, "DMT principal paid to bank");
+                }
 
                 postCommissions(txnId, agentId, amount, wallet);
                 log.info("DMT_FINALIZE success txnId={} captured={} utr={}", txnId, total, utr);

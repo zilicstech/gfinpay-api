@@ -41,27 +41,36 @@ import org.springframework.web.multipart.MultipartFile;
 public class AdminPlatformController {
 
     public record HubRequest(@NotBlank String name, @NotBlank String city,
-                             @NotBlank String state, String notes) {}
+            @NotBlank String state, String notes) {
+    }
 
-    public record HubUpdateRequest(String name, String city, String state, String notes, String status) {}
+    public record HubUpdateRequest(String name, String city, String state, String notes, String status) {
+    }
 
-    public record ServiceToggleRequest(@NotNull Boolean enabled) {}
+    public record ServiceToggleRequest(@NotNull Boolean enabled) {
+    }
 
-    public record CommissionRequest(@NotBlank String mode, @NotNull BigDecimal retailer,
-                                    @NotNull BigDecimal distributor, @NotNull BigDecimal hub,
-                                    BigDecimal vendorCommission,
-                                    String surchargeMode,
-                                    BigDecimal surchargeValue,
-                                    BigDecimal surchargeMin) {}
+    public record CommissionSlabRequest(BigDecimal slabMin, BigDecimal slabMax,
+            @NotBlank String source, @NotBlank String mode,
+            @NotNull BigDecimal value, BigDecimal customerChargeMin,
+            @NotNull BigDecimal retailerSplit, @NotNull BigDecimal distributorSplit,
+            @NotNull BigDecimal hubSplit, @NotNull BigDecimal platformSplit) {
+    }
 
-    public record SettingUpdateRequest(@NotBlank String value) {}
+    public record CommissionRequest(@NotNull List<@Valid CommissionSlabRequest> slabs,
+            BigDecimal vendorCommission) {
+    }
+
+    public record SettingUpdateRequest(@NotBlank String value) {
+    }
 
     public record CreateDistributorRequest(
             @NotBlank String fullName,
             @NotBlank @Pattern(regexp = "\\d{10}", message = "10-digit mobile required") String mobile,
             String email,
             @NotBlank @Size(min = 8) String password,
-            @NotNull UUID hubId) {}
+            @NotNull UUID hubId) {
+    }
 
     public record CreateRetailerRequest(
             @NotBlank String fullName,
@@ -71,7 +80,8 @@ public class AdminPlatformController {
             @NotNull UUID distributorId,
             @NotBlank String city,
             @NotBlank String state,
-            @NotBlank @Pattern(regexp = "\\d{6}", message = "6-digit pincode required") String pincode) {}
+            @NotBlank @Pattern(regexp = "\\d{6}", message = "6-digit pincode required") String pincode) {
+    }
 
     public record CreateAdminRequest(
             @NotBlank String fullName,
@@ -79,47 +89,61 @@ public class AdminPlatformController {
             String email,
             @NotBlank @Size(min = 8) String password,
             String adminType,
-            UUID hubId) {}
+            UUID hubId) {
+    }
 
     public record CreateAuditorRequest(
             @NotBlank String fullName,
             @NotBlank @Pattern(regexp = "\\d{10}", message = "10-digit mobile required") String mobile,
             String email,
-            @NotBlank @Size(min = 8) String password) {}
+            @NotBlank @Size(min = 8) String password) {
+    }
 
-    public record StatusRequest(@NotBlank String status) {}
+    public record StatusRequest(@NotBlank String status) {
+    }
 
-    public record HubAssignRequest(@NotNull UUID hubId) {}
+    public record HubAssignRequest(@NotNull UUID hubId) {
+    }
 
-    public record TransferRequest(@NotNull UUID distributorId) {}
+    public record TransferRequest(@NotNull UUID distributorId) {
+    }
 
-    public record PasswordRequest(@NotBlank @Size(min = 8) String password) {}
+    public record PasswordRequest(@NotBlank @Size(min = 8) String password) {
+    }
 
-    public record WalletFreezeRequest(@NotNull Boolean frozen) {}
+    public record WalletFreezeRequest(@NotNull Boolean frozen) {
+    }
 
     public record WalletAdjustRequest(
             @NotNull BigDecimal amount,
             @NotBlank String direction,
-            String narration) {}
+            String narration) {
+    }
 
-    public record KycReviewRequest(@NotBlank String decision, String reason) {}
+    public record KycReviewRequest(@NotBlank String decision, String reason) {
+    }
 
-    public record ReconRequest(@NotBlank String provider, @NotBlank String businessDate) {}
+    public record ReconRequest(@NotBlank String provider, @NotBlank String businessDate) {
+    }
 
-    public record ResolveRequest(@NotBlank String resolution) {}
+    public record ResolveRequest(@NotBlank String resolution) {
+    }
 
     private final AdminPlatformService admin;
     private final FdSalesReconService fdRecon;
     private final AdminEarningsService earnings;
+    private final com.fintech.reports.PlatformLedgerReportService platformLedger;
     private final ActivityQueryService activity;
     private final com.fintech.ledger.TransactionStatusVerificationService statusVerification;
 
     public AdminPlatformController(AdminPlatformService admin, FdSalesReconService fdRecon,
-                                   AdminEarningsService earnings, ActivityQueryService activity,
-                                   com.fintech.ledger.TransactionStatusVerificationService statusVerification) {
+            AdminEarningsService earnings, com.fintech.reports.PlatformLedgerReportService platformLedger,
+            ActivityQueryService activity,
+            com.fintech.ledger.TransactionStatusVerificationService statusVerification) {
         this.admin = admin;
         this.fdRecon = fdRecon;
         this.earnings = earnings;
+        this.platformLedger = platformLedger;
         this.activity = activity;
         this.statusVerification = statusVerification;
     }
@@ -133,7 +157,7 @@ public class AdminPlatformController {
     @GetMapping("/users/{id}/activity")
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<List<Map<String, Object>>> userActivity(@PathVariable UUID id,
-                                                               @RequestParam(required = false) String date) {
+            @RequestParam(required = false) String date) {
         return ApiResponse.ok(activity.forUser(id, date));
     }
 
@@ -167,7 +191,8 @@ public class AdminPlatformController {
         return ApiResponse.ok(admin.updateHub(id, req.name(), req.city(), req.state(), req.notes(), req.status()));
     }
 
-    public record AssignUsersRequest(@NotEmpty List<UUID> userIds) {}
+    public record AssignUsersRequest(@NotEmpty List<UUID> userIds) {
+    }
 
     @GetMapping("/hubs/{id}/distributors/directory")
     @PreAuthorize("hasAuthority('settings.manage')")
@@ -178,7 +203,7 @@ public class AdminPlatformController {
     @PostMapping("/hubs/{id}/distributors/assign")
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<Map<String, Object>> assignDistributors(@PathVariable UUID id,
-                                                               @Valid @RequestBody AssignUsersRequest req) {
+            @Valid @RequestBody AssignUsersRequest req) {
         return ApiResponse.ok(admin.assignDistributorsToHub(id, req.userIds()));
     }
 
@@ -191,7 +216,7 @@ public class AdminPlatformController {
     @PostMapping("/hubs/{id}/admins/assign")
     @PreAuthorize("hasAuthority('admins.manage')")
     public ApiResponse<Map<String, Object>> assignAdmins(@PathVariable UUID id,
-                                                         @Valid @RequestBody AssignUsersRequest req) {
+            @Valid @RequestBody AssignUsersRequest req) {
         return ApiResponse.ok(admin.assignAdminsToHub(id, req.userIds()));
     }
 
@@ -204,8 +229,14 @@ public class AdminPlatformController {
     @PatchMapping("/services/{code}")
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<Map<String, Object>> toggleService(@PathVariable String code,
-                                                          @Valid @RequestBody ServiceToggleRequest req) {
+            @Valid @RequestBody ServiceToggleRequest req) {
         return ApiResponse.ok(admin.setServiceEnabled(code, req.enabled()));
+    }
+
+    @GetMapping("/commissions")
+    @PreAuthorize("hasAuthority('settings.manage')")
+    public ApiResponse<List<Map<String, Object>>> commissions() {
+        return ApiResponse.ok(admin.listCommissions());
     }
 
     @GetMapping("/services/{code}/commission")
@@ -217,16 +248,20 @@ public class AdminPlatformController {
     @PutMapping("/services/{code}/commission")
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<Map<String, Object>> saveCommission(@PathVariable String code,
-                                                           @Valid @RequestBody CommissionRequest req) {
-        return ApiResponse.ok(admin.saveCommission(code, req.mode(), req.retailer(), req.distributor(), req.hub(),
-                req.vendorCommission(), req.surchargeMode(), req.surchargeValue(), req.surchargeMin()));
+            @Valid @RequestBody CommissionRequest req) {
+        List<AdminPlatformService.CommissionSlabInput> slabs = req.slabs().stream()
+                .map(slab -> new AdminPlatformService.CommissionSlabInput(slab.slabMin(), slab.slabMax(),
+                        slab.source(), slab.mode(), slab.value(), slab.customerChargeMin(), slab.retailerSplit(),
+                        slab.distributorSplit(), slab.hubSplit(), slab.platformSplit()))
+                .toList();
+        return ApiResponse.ok(admin.saveCommission(code, slabs, req.vendorCommission()));
     }
 
     @GetMapping("/users")
     @PreAuthorize("hasAuthority('users.onboard')")
     public ApiResponse<List<Map<String, Object>>> users(@RequestParam(required = false) String type,
-                                                        @RequestParam(required = false) Integer limit,
-                                                        @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
         return ApiResponse.ok(admin.listUsers(type, limit, offset));
     }
 
@@ -239,7 +274,7 @@ public class AdminPlatformController {
     @PostMapping("/users/distributors")
     @PreAuthorize("hasAuthority('users.onboard')")
     public ApiResponse<Map<String, Object>> createDistributor(@AuthenticationPrincipal AuthPrincipal me,
-                                                              @Valid @RequestBody CreateDistributorRequest req) {
+            @Valid @RequestBody CreateDistributorRequest req) {
         return ApiResponse.ok(admin.createDistributor(
                 req.fullName(), req.mobile(), req.email(), req.password(), req.hubId(), me.userId()));
     }
@@ -247,7 +282,7 @@ public class AdminPlatformController {
     @PostMapping("/users/retailers")
     @PreAuthorize("hasAuthority('users.onboard')")
     public ApiResponse<Map<String, Object>> createRetailer(@AuthenticationPrincipal AuthPrincipal me,
-                                                           @Valid @RequestBody CreateRetailerRequest req) {
+            @Valid @RequestBody CreateRetailerRequest req) {
         return ApiResponse.ok(admin.createRetailer(
                 req.fullName(), req.mobile(), req.email(), req.password(),
                 req.distributorId(), req.city(), req.state(), req.pincode(), me.userId()));
@@ -256,7 +291,7 @@ public class AdminPlatformController {
     @PostMapping("/users/admins")
     @PreAuthorize("hasAuthority('admins.manage')")
     public ApiResponse<Map<String, Object>> createAdmin(@AuthenticationPrincipal AuthPrincipal me,
-                                                        @Valid @RequestBody CreateAdminRequest req) {
+            @Valid @RequestBody CreateAdminRequest req) {
         if ("ADMIN".equalsIgnoreCase(req.adminType())) {
             return ApiResponse.ok(admin.createPlatformAdmin(
                     req.fullName(), req.mobile(), req.email(), req.password(), me.userId()));
@@ -268,7 +303,7 @@ public class AdminPlatformController {
     @PostMapping("/users/auditors")
     @PreAuthorize("hasAuthority('admins.manage')")
     public ApiResponse<Map<String, Object>> createAuditor(@AuthenticationPrincipal AuthPrincipal me,
-                                                          @Valid @RequestBody CreateAuditorRequest req) {
+            @Valid @RequestBody CreateAuditorRequest req) {
         return ApiResponse.ok(admin.createAuditor(
                 req.fullName(), req.mobile(), req.email(), req.password(), me.userId()));
     }
@@ -330,7 +365,7 @@ public class AdminPlatformController {
     @GetMapping("/kyc")
     @PreAuthorize("hasAuthority('users.onboard')")
     public ApiResponse<List<Map<String, Object>>> kyc(@RequestParam(required = false) Integer limit,
-                                                      @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer offset) {
         return ApiResponse.ok(admin.listKyc(null, null, limit, offset));
     }
 
@@ -342,7 +377,8 @@ public class AdminPlatformController {
 
     @PostMapping("/kyc/{userId}/review")
     @PreAuthorize("hasAuthority('users.onboard')")
-    public ApiResponse<Map<String, Object>> kycReview(@PathVariable UUID userId, @Valid @RequestBody KycReviewRequest req) {
+    public ApiResponse<Map<String, Object>> kycReview(@PathVariable UUID userId,
+            @Valid @RequestBody KycReviewRequest req) {
         return ApiResponse.ok(admin.reviewKyc(userId, req.decision(), req.reason()));
     }
 
@@ -362,7 +398,32 @@ public class AdminPlatformController {
             @RequestParam(required = false) String hubId) {
         LocalDate fromDay = from == null || from.isBlank() ? null : parseDay(from, "from");
         LocalDate toDay = to == null || to.isBlank() ? null : parseDay(to, "to");
-        return ApiResponse.ok(earnings.query(fromDay, toDay, parseUuid(retailerId), parseUuid(distributorId), parseUuid(hubId)));
+        return ApiResponse
+                .ok(earnings.query(fromDay, toDay, parseUuid(retailerId), parseUuid(distributorId), parseUuid(hubId)));
+    }
+
+    @GetMapping("/platform-ledger")
+    @PreAuthorize("hasAnyAuthority('users.onboard','finance.review','settings.manage')")
+    public ApiResponse<Map<String, Object>> platformLedger(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String txnType,
+            @RequestParam(required = false) String counterpartyType,
+            @RequestParam(required = false) String entryKind,
+            @RequestParam(required = false) Integer page) {
+        LocalDate fromDay = from == null || from.isBlank() ? null : parseDay(from, "from");
+        LocalDate toDay = to == null || to.isBlank() ? null : parseDay(to, "to");
+        return ApiResponse.ok(platformLedger.list(fromDay, toDay, txnType, counterpartyType, entryKind, page));
+    }
+
+    @GetMapping("/reports/pnl")
+    @PreAuthorize("hasAnyAuthority('users.onboard','finance.review','settings.manage')")
+    public ApiResponse<Map<String, Object>> profitAndLoss(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        LocalDate fromDay = from == null || from.isBlank() ? null : parseDay(from, "from");
+        LocalDate toDay = to == null || to.isBlank() ? null : parseDay(to, "to");
+        return ApiResponse.ok(platformLedger.profitAndLoss(fromDay, toDay));
     }
 
     @GetMapping("/transactions/types")
@@ -395,8 +456,8 @@ public class AdminPlatformController {
     public record AdminResolveTxnRequest(
             @NotBlank String action,
             String partnerRef,
-            String reason
-    ) {}
+            String reason) {
+    }
 
     @PostMapping("/transactions/{id}/resolve")
     @PreAuthorize("hasAnyAuthority('users.onboard','finance.review','settings.manage')")
@@ -416,8 +477,8 @@ public class AdminPlatformController {
     @GetMapping("/recon/{id}")
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<Map<String, Object>> reconOne(@PathVariable UUID id,
-                                                     @RequestParam(required = false) Integer limit,
-                                                     @RequestParam(required = false) Integer offset) {
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) Integer offset) {
         return ApiResponse.ok(admin.getRecon(id, PageWindow.limit(limit), PageWindow.offset(offset)));
     }
 
@@ -430,7 +491,7 @@ public class AdminPlatformController {
     @PostMapping(value = "/recon/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('settings.manage')")
     public ApiResponse<Map<String, Object>> reconReport(@RequestParam("reportType") String reportType,
-                                                        @RequestParam("file") MultipartFile file) {
+            @RequestParam("file") MultipartFile file) {
         return ApiResponse.ok(fdRecon.submitWeeklyReport(reportType, file));
     }
 

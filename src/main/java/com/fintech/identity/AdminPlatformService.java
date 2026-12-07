@@ -1,8 +1,8 @@
 package com.fintech.identity;
 
-import com.fintech.dmt.DmtProperties;
 import com.fintech.finance.FinanceService;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.onboarding.JourneyTracker;
@@ -23,10 +23,12 @@ import java.sql.Date;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,22 +60,20 @@ public class AdminPlatformService {
     private final PlatformServiceRepository platformServices;
     private final AgentKycProfileRepository kycProfiles;
     private final JourneyTracker journeyTracker;
-    private DmtProperties dmtProps = new DmtProperties();
+    private PlatformLedgerService platformLedger;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setDmtProperties(DmtProperties dmtProps) {
-        if (dmtProps != null) {
-            this.dmtProps = dmtProps;
-        }
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
     }
 
     public AdminPlatformService(JdbcTemplate jdbc, PasswordEncoder passwordEncoder, WalletService walletService,
-                                LedgerService ledgerService, TransactionService transactionService,
-                                AdminAccess access, DashboardSnapshotService snapshot,
-                                ObjectMapper objectMapper, FinanceService finance, SessionService sessions,
-                                UserRepository userRepository, WalletRepository walletRepository,
-                                PlatformServiceRepository platformServices, AgentKycProfileRepository kycProfiles,
-                                JourneyTracker journeyTracker) {
+            LedgerService ledgerService, TransactionService transactionService,
+            AdminAccess access, DashboardSnapshotService snapshot,
+            ObjectMapper objectMapper, FinanceService finance, SessionService sessions,
+            UserRepository userRepository, WalletRepository walletRepository,
+            PlatformServiceRepository platformServices, AgentKycProfileRepository kycProfiles,
+            JourneyTracker journeyTracker) {
         this.jdbc = jdbc;
         this.passwordEncoder = passwordEncoder;
         this.walletService = walletService;
@@ -122,41 +122,42 @@ public class AdminPlatformService {
         if (!access.me().platformStaff()) {
             throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN", "Not allowed");
         }
-        StringBuilder sql = new StringBuilder("""
-                SELECT h.id, h.code, h.name, h.city, h.state, h.status,
-                       COALESCE(hu.distributors, 0) AS distributors,
-                       COALESCE(hu.distributors_active, 0) AS distributors_active,
-                       COALESCE(hu.retailers, 0) AS retailers,
-                       COALESCE(hu.retailers_active, 0) AS retailers_active,
-                       COALESCE(hc.customers, 0) AS customers,
-                       COALESCE(hc.customers_ekyc, 0) AS customers_ekyc,
-                       COALESCE(hs.sales, 0) AS sales
-                  FROM hubs h
-                  LEFT JOIN (
-                        SELECT hub_id,
-                               count(*) FILTER (WHERE user_type = 'MASTER_DISTRIBUTOR') AS distributors,
-                               count(*) FILTER (WHERE user_type = 'MASTER_DISTRIBUTOR' AND status = 'ACTIVE') AS distributors_active,
-                               count(*) FILTER (WHERE user_type = 'RETAILER') AS retailers,
-                               count(*) FILTER (WHERE user_type = 'RETAILER' AND status = 'ACTIVE') AS retailers_active
-                          FROM users
-                         GROUP BY hub_id
-                  ) hu ON hu.hub_id = h.id
-                  LEFT JOIN (
-                        SELECT u.hub_id,
-                               count(*) AS customers,
-                               count(*) FILTER (WHERE c.ekyc_status = 'VERIFIED') AS customers_ekyc
-                          FROM customers c
-                          JOIN users u ON u.id = c.retailer_user_id
-                         GROUP BY u.hub_id
-                  ) hc ON hc.hub_id = h.id
-                  LEFT JOIN (
-                        SELECT u.hub_id, count(*) AS sales
-                          FROM sales_leads l
-                          JOIN users u ON u.id = l.retailer_user_id
-                         GROUP BY u.hub_id
-                  ) hs ON hs.hub_id = h.id
-                 WHERE 1=1
-                """);
+        StringBuilder sql = new StringBuilder(
+                """
+                        SELECT h.id, h.code, h.name, h.city, h.state, h.status,
+                               COALESCE(hu.distributors, 0) AS distributors,
+                               COALESCE(hu.distributors_active, 0) AS distributors_active,
+                               COALESCE(hu.retailers, 0) AS retailers,
+                               COALESCE(hu.retailers_active, 0) AS retailers_active,
+                               COALESCE(hc.customers, 0) AS customers,
+                               COALESCE(hc.customers_ekyc, 0) AS customers_ekyc,
+                               COALESCE(hs.sales, 0) AS sales
+                          FROM hubs h
+                          LEFT JOIN (
+                                SELECT hub_id,
+                                       count(*) FILTER (WHERE user_type = 'MASTER_DISTRIBUTOR') AS distributors,
+                                       count(*) FILTER (WHERE user_type = 'MASTER_DISTRIBUTOR' AND status = 'ACTIVE') AS distributors_active,
+                                       count(*) FILTER (WHERE user_type = 'RETAILER') AS retailers,
+                                       count(*) FILTER (WHERE user_type = 'RETAILER' AND status = 'ACTIVE') AS retailers_active
+                                  FROM users
+                                 GROUP BY hub_id
+                          ) hu ON hu.hub_id = h.id
+                          LEFT JOIN (
+                                SELECT u.hub_id,
+                                       count(*) AS customers,
+                                       count(*) FILTER (WHERE c.ekyc_status = 'VERIFIED') AS customers_ekyc
+                                  FROM customers c
+                                  JOIN users u ON u.id = c.retailer_user_id
+                                 GROUP BY u.hub_id
+                          ) hc ON hc.hub_id = h.id
+                          LEFT JOIN (
+                                SELECT u.hub_id, count(*) AS sales
+                                  FROM sales_leads l
+                                  JOIN users u ON u.id = l.retailer_user_id
+                                 GROUP BY u.hub_id
+                          ) hs ON hs.hub_id = h.id
+                         WHERE 1=1
+                        """);
         List<Object> args = new ArrayList<>();
         access.appendHubFilter(sql, args, "h.id");
         sql.append(" ORDER BY h.name");
@@ -310,7 +311,7 @@ public class AdminPlatformService {
                 INSERT INTO hub_admin_assignments (hub_id, user_id)
                 VALUES (?, ?)
                 ON CONFLICT (hub_id, user_id) DO NOTHING
-                """, ids.stream().map(id -> new Object[]{hubId, id}).toList());
+                """, ids.stream().map(id -> new Object[] { hubId, id }).toList());
         userRepository.assignHubIfMissing(ids, hubId);
         log.info("HUB_ASSIGN_ADMIN hubId={} count={}", hubId, ids.size());
         return getHub(hubId);
@@ -327,7 +328,8 @@ public class AdminPlatformService {
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, id, code, name.trim(), city.trim(), state.trim(), notes, access.me().userId());
         } catch (DuplicateKeyException e) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "HUB_CODE_TAKEN", "Could not assign a unique hub code");
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "HUB_CODE_TAKEN",
+                    "Could not assign a unique hub code");
         }
         return getHub(id);
     }
@@ -401,7 +403,23 @@ public class AdminPlatformService {
         if (n == 0) {
             throw ApiException.of(HttpStatus.NOT_FOUND, "SERVICE_NOT_FOUND", "Unknown service code");
         }
-        return jdbc.queryForMap("SELECT code, name, description, enabled, updated_at FROM platform_services WHERE code = ?", code);
+        return jdbc.queryForMap(
+                "SELECT code, name, description, enabled, updated_at FROM platform_services WHERE code = ?", code);
+    }
+
+    private static final Set<String> CUSTOMER_CAPABLE = Set.of("DMT", "BBPS");
+    private static final BigDecimal HUNDRED = new BigDecimal("100");
+    /** Top of an open-ended slab. The UI shows this as "and above". */
+    private static final BigDecimal SLAB_MAX = new BigDecimal("999999999");
+
+    /** One amount band of a service commission. Both ends are inclusive. */
+    public record CommissionSlabInput(BigDecimal slabMin, BigDecimal slabMax, String source, String mode,
+            BigDecimal value, BigDecimal customerChargeMin, BigDecimal retailerSplit,
+            BigDecimal distributorSplit, BigDecimal hubSplit, BigDecimal platformSplit) {
+    }
+
+    record CommissionSlab(BigDecimal min, BigDecimal max, String source, String mode, BigDecimal value,
+            BigDecimal minimum, BigDecimal retailer, BigDecimal distributor, BigDecimal hub, BigDecimal platform) {
     }
 
     public Map<String, Object> commission(String serviceCode) {
@@ -409,82 +427,73 @@ public class AdminPlatformService {
         return commissionView(serviceCode);
     }
 
-    @Transactional
-    public Map<String, Object> saveCommission(String serviceCode, String mode, BigDecimal retailer,
-                                              BigDecimal distributor, BigDecimal hub, BigDecimal vendorCommission) {
-        return saveCommission(serviceCode, mode, retailer, distributor, hub, vendorCommission, null, null, null);
+    public List<Map<String, Object>> listCommissions() {
+        access.requireSuperAdminOrPlatformAdmin();
+        List<Map<String, Object>> services = new ArrayList<>(listServices());
+        boolean hasFd = services.stream().anyMatch(row -> "FD_CARD".equals(String.valueOf(row.get("code"))));
+        if (!hasFd) {
+            Map<String, Object> fd = new LinkedHashMap<>();
+            fd.put("code", "FD_CARD");
+            fd.put("name", "FD Card");
+            fd.put("description", "Reward credited when a fixed deposit card conversion succeeds.");
+            services.add(fd);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> service : services) {
+            String code = String.valueOf(service.get("code"));
+            Map<String, Object> row = commissionView(code);
+            row.put("name", service.get("name"));
+            row.put("description", service.get("description"));
+            out.add(row);
+        }
+        return out;
     }
 
+    /** Keeps the single-band callers (and tests) working: one slab covering every amount. */
     @Transactional
-    public Map<String, Object> saveCommission(String serviceCode, String mode, BigDecimal retailer,
-                                              BigDecimal distributor, BigDecimal hub, BigDecimal vendorCommission,
-                                              String surchargeModeRaw, BigDecimal surchargeValueRaw, BigDecimal surchargeMinRaw) {
+    public Map<String, Object> saveCommission(String serviceCode, String sourceRaw, String modeRaw, BigDecimal value,
+            BigDecimal customerChargeMin, BigDecimal retailerSplit, BigDecimal distributorSplit, BigDecimal hubSplit,
+            BigDecimal platformSplit, BigDecimal vendorCommission) {
+        return saveCommission(serviceCode,
+                List.of(new CommissionSlabInput(BigDecimal.ZERO, SLAB_MAX, sourceRaw, modeRaw, value,
+                        customerChargeMin, retailerSplit, distributorSplit, hubSplit, platformSplit)),
+                vendorCommission);
+    }
+
+    /**
+     * Replaces every live slab of a service with the given set. The previous slabs are closed
+     * rather than deleted so earnings already booked against them keep their rule. An empty set
+     * leaves the service with no commission.
+     */
+    @Transactional
+    public Map<String, Object> saveCommission(String serviceCode, List<CommissionSlabInput> slabs,
+            BigDecimal vendorCommission) {
         access.requireSuperAdminOrPlatformAdmin();
-        String kind = mode == null ? "" : mode.trim().toUpperCase();
-        if (!"FLAT".equals(kind) && !"PERCENT".equals(kind)) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION", "Choose flat or percentage");
+        String code = serviceCode == null ? "" : serviceCode.trim().toUpperCase(Locale.ROOT);
+        List<CommissionSlab> clean = new ArrayList<>();
+        for (CommissionSlabInput slab : slabs == null ? List.<CommissionSlabInput>of() : slabs) {
+            clean.add(normaliseSlab(code, slab));
         }
-        BigDecimal retailerValue = nonNegative(retailer);
-        BigDecimal distributorValue = nonNegative(distributor);
-        BigDecimal hubValue = nonNegative(hub);
-        if ("PERCENT".equals(kind) && (retailerValue.compareTo(new BigDecimal("100")) > 0
-                || distributorValue.compareTo(new BigDecimal("100")) > 0
-                || hubValue.compareTo(new BigDecimal("100")) > 0)) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION", "A percentage cannot be more than 100");
-        }
-        String txnType = commissionTxnType(serviceCode);
-        boolean isDmt = "DMT".equalsIgnoreCase(txnType);
-        String surchargeType = null;
-        BigDecimal surchargeVal = null;
-        BigDecimal surchargeMin = null;
-        if (isDmt && (surchargeModeRaw != null || surchargeValueRaw != null || surchargeMinRaw != null)) {
-            surchargeType = (surchargeModeRaw == null || surchargeModeRaw.isBlank())
-                    ? dmtProps.defaultSurchargeMode()
-                    : surchargeModeRaw.trim().toUpperCase(Locale.ROOT);
-            if (!"FLAT".equals(surchargeType) && !"PERCENT".equals(surchargeType)) {
-                throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_SURCHARGE",
-                        "Surcharge mode must be FLAT or PERCENT");
-            }
-            surchargeVal = surchargeValueRaw != null ? nonNegative(surchargeValueRaw) : dmtProps.defaultSurchargeValue();
-            if ("PERCENT".equals(surchargeType) && surchargeVal.compareTo(new BigDecimal("100")) > 0) {
-                throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_SURCHARGE",
-                        "Surcharge percentage cannot exceed 100%");
-            }
-            surchargeMin = "PERCENT".equals(surchargeType)
-                    ? (surchargeMinRaw != null ? nonNegative(surchargeMinRaw) : BigDecimal.ZERO)
-                    : BigDecimal.ZERO;
-        }
-        BigDecimal retailerPct = "PERCENT".equals(kind) ? retailerValue : BigDecimal.ZERO;
-        BigDecimal distributorPct = "PERCENT".equals(kind) ? distributorValue : BigDecimal.ZERO;
-        BigDecimal hubPct = "PERCENT".equals(kind) ? hubValue : BigDecimal.ZERO;
-        BigDecimal retailerAmount = "FLAT".equals(kind) ? retailerValue : null;
-        BigDecimal distributorAmount = "FLAT".equals(kind) ? distributorValue : null;
-        BigDecimal hubAmount = "FLAT".equals(kind) ? hubValue : null;
-        int updated = jdbc.update("""
-                UPDATE commission_rules
-                   SET commission_type = ?, retailer_amount = ?, distributor_amount = ?, hub_amount = ?,
-                       retailer_share_pct = ?, distributor_share_pct = ?, hub_share_pct = ?, platform_share_pct = 0,
-                       surcharge_type = COALESCE(?, surcharge_type),
-                       surcharge_value = COALESCE(?, surcharge_value),
-                       surcharge_min = COALESCE(?, surcharge_min)
+        clean.sort(Comparator.comparing(CommissionSlab::min));
+        requireNoOverlap(clean);
+        String txnType = commissionTxnType(code);
+        jdbc.update("""
+                UPDATE commission_rules SET effective_to = now()
                  WHERE txn_type = ? AND effective_to IS NULL
-                """, kind, retailerAmount, distributorAmount, hubAmount,
-                retailerPct, distributorPct, hubPct,
-                surchargeType, surchargeVal, surchargeMin,
-                txnType);
-        if (updated == 0) {
+                """, txnType);
+        for (CommissionSlab slab : clean) {
             jdbc.update("""
                     INSERT INTO commission_rules
                         (id, txn_type, slab_min, slab_max, total_rate_bp, flat_fee,
                          retailer_share_pct, distributor_share_pct, platform_share_pct, hub_share_pct,
-                         commission_type, retailer_amount, distributor_amount, hub_amount,
-                         surcharge_type, surcharge_value, surcharge_min, effective_from)
-                    VALUES (?, ?, 0, 999999999, 0, NULL, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, now())
-                    """, UUID.randomUUID(), txnType, retailerPct, distributorPct, hubPct,
-                    kind, retailerAmount, distributorAmount, hubAmount,
-                    surchargeType, surchargeVal, surchargeMin);
+                         commission_type, commission_source, commission_value, customer_charge_min,
+                         retailer_split_pct, distributor_split_pct, hub_split_pct, platform_split_pct,
+                         effective_from)
+                    VALUES (?, ?, ?, ?, 0, NULL, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                    """, UUID.randomUUID(), txnType, slab.min(), slab.max(), slab.mode(), slab.source(),
+                    slab.value(), slab.minimum(), slab.retailer(), slab.distributor(), slab.hub(), slab.platform());
         }
-        if ("HOSPI_CASH".equalsIgnoreCase(serviceCode) && vendorCommission != null) {
+        if ("HOSPI_CASH".equals(code) && vendorCommission != null) {
             BigDecimal vendor = nonNegative(vendorCommission).setScale(2, RoundingMode.HALF_UP);
             jdbc.update("""
                     UPDATE hospi_cash_settings
@@ -492,63 +501,139 @@ public class AdminPlatformService {
                      WHERE id IS TRUE
                     """, vendor);
         }
-        log.info("COMMISSION_SET service={} type={} mode={} retailer={} distributor={} hub={} surchargeType={} surchargeVal={} surchargeMin={}",
-                serviceCode, txnType, kind, retailerValue, distributorValue, hubValue, surchargeType, surchargeVal, surchargeMin);
-        return commissionView(serviceCode);
+        log.info("COMMISSION_SET service={} type={} slabs={}", code, txnType, clean.size());
+        return commissionView(code);
+    }
+
+    private CommissionSlab normaliseSlab(String serviceCode, CommissionSlabInput input) {
+        BigDecimal min = nonNegative(input.slabMin() == null ? BigDecimal.ZERO : input.slabMin())
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal max = nonNegative(input.slabMax() == null ? SLAB_MAX : input.slabMax())
+                .setScale(2, RoundingMode.HALF_UP);
+        if (max.compareTo(min) < 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION_SLAB",
+                    "A slab maximum cannot be below its minimum");
+        }
+        String source = input.source() == null ? "" : input.source().trim().toUpperCase(Locale.ROOT);
+        if (!"BANK".equals(source) && !"CUSTOMER".equals(source)) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
+                    "Commission source must be BANK or CUSTOMER");
+        }
+        if ("CUSTOMER".equals(source) && !CUSTOMER_CAPABLE.contains(serviceCode)) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_CHARGE_UNSUPPORTED",
+                    "This service is paid by the bank, so nothing extra is collected from the customer");
+        }
+        String mode = input.mode() == null ? "" : input.mode().trim().toUpperCase(Locale.ROOT);
+        if ("FLAT".equals(mode)) {
+            mode = "FIXED";
+        }
+        if (!"FIXED".equals(mode) && !"PERCENT".equals(mode)) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION", "Choose fixed or percentage");
+        }
+        BigDecimal amount = nonNegative(input.value()).setScale(2, RoundingMode.HALF_UP);
+        if ("PERCENT".equals(mode) && amount.compareTo(HUNDRED) > 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
+                    "A percentage cannot be more than 100");
+        }
+        BigDecimal retailer = splitPart(input.retailerSplit());
+        BigDecimal distributor = splitPart(input.distributorSplit());
+        BigDecimal hub = splitPart(input.hubSplit());
+        BigDecimal platform = splitPart(input.platformSplit());
+        BigDecimal sum = retailer.add(distributor).add(hub).add(platform);
+        boolean unset = amount.signum() == 0 && sum.signum() == 0;
+        if (!unset && sum.compareTo(HUNDRED) != 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
+                    "Retailer, distributor, hub and platform must add up to 100%");
+        }
+        if (amount.signum() == 0 && sum.signum() > 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
+                    "Set the commission amount before splitting it");
+        }
+        BigDecimal minimum = "CUSTOMER".equals(source) && "PERCENT".equals(mode)
+                ? nonNegative(input.customerChargeMin() == null ? BigDecimal.ZERO : input.customerChargeMin())
+                        .setScale(2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        return new CommissionSlab(min, max, source, mode, amount, minimum, retailer, distributor, hub, platform);
+    }
+
+    /**
+     * Slabs include both ends, so a slab must start above the one below it. 1-1000 followed by
+     * 1001-2000 is fine; 1000-2000 is not, because 1000 is already priced.
+     */
+    static void requireNoOverlap(List<CommissionSlab> ascending) {
+        for (int i = 1; i < ascending.size(); i++) {
+            CommissionSlab previous = ascending.get(i - 1);
+            CommissionSlab current = ascending.get(i);
+            if (current.min().compareTo(previous.max()) <= 0) {
+                throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "COMMISSION_SLAB_OVERLAP",
+                        "Slab " + band(current) + " overlaps " + band(previous)
+                                + ". Start a slab above the previous maximum.");
+            }
+        }
+    }
+
+    private static String band(CommissionSlab slab) {
+        return slab.min().stripTrailingZeros().toPlainString() + "-"
+                + slab.max().stripTrailingZeros().toPlainString();
     }
 
     private Map<String, Object> commissionView(String serviceCode) {
-        String txnType = commissionTxnType(serviceCode);
+        String code = serviceCode == null ? "" : serviceCode.trim().toUpperCase(Locale.ROOT);
+        String txnType = commissionTxnType(code);
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT commission_type, retailer_amount, distributor_amount, hub_amount,
-                       retailer_share_pct, distributor_share_pct, hub_share_pct,
-                       surcharge_type, surcharge_value, surcharge_min
+                SELECT id, slab_min, slab_max, commission_source, commission_type, commission_value,
+                       customer_charge_min, retailer_split_pct, distributor_split_pct, hub_split_pct,
+                       platform_split_pct
                   FROM commission_rules
                  WHERE txn_type = ? AND effective_to IS NULL
-                 ORDER BY effective_from DESC
-                 LIMIT 1
+                 ORDER BY slab_min
                 """, txnType);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("serviceCode", serviceCode);
-        out.put("txnType", txnType);
-        if (rows.isEmpty()) {
-            out.put("mode", "FLAT");
-            out.put("retailer", BigDecimal.ZERO);
-            out.put("distributor", BigDecimal.ZERO);
-            out.put("hub", BigDecimal.ZERO);
-            attachVendorCommission(serviceCode, out);
-            attachDmtSurcharge(txnType, null, out);
-            return out;
+        List<Map<String, Object>> slabs = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            slabs.add(slabView(row));
         }
-        Map<String, Object> row = rows.get(0);
-        boolean percent = "PERCENT".equalsIgnoreCase(String.valueOf(row.get("commission_type")));
-        out.put("mode", percent ? "PERCENT" : "FLAT");
-        out.put("retailer", valueOf(percent ? row.get("retailer_share_pct") : row.get("retailer_amount")));
-        out.put("distributor", valueOf(percent ? row.get("distributor_share_pct") : row.get("distributor_amount")));
-        out.put("hub", valueOf(percent ? row.get("hub_share_pct") : row.get("hub_amount")));
-        attachVendorCommission(serviceCode, out);
-        attachDmtSurcharge(txnType, row, out);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("serviceCode", code);
+        out.put("txnType", txnType);
+        out.put("customerCapable", CUSTOMER_CAPABLE.contains(code));
+        out.put("slabs", slabs);
+        // The lowest slab doubles as the summary so single-slab callers read the same fields as before.
+        Map<String, Object> first = slabs.isEmpty() ? null : slabs.get(0);
+        BigDecimal nil = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        out.put("source", first == null ? "BANK" : first.get("source"));
+        out.put("mode", first == null ? "FIXED" : first.get("mode"));
+        for (String field : new String[] { "value", "customerChargeMin", "retailerSplit", "distributorSplit",
+                "hubSplit", "platformSplit" }) {
+            out.put(field, first == null ? nil : first.get(field));
+        }
+        attachVendorCommission(code, out);
         return out;
     }
 
-    private void attachDmtSurcharge(String txnType, Map<String, Object> row, Map<String, Object> out) {
-        if (!"DMT".equalsIgnoreCase(txnType)) {
-            return;
+    private static Map<String, Object> slabView(Map<String, Object> row) {
+        Map<String, Object> slab = new LinkedHashMap<>();
+        slab.put("id", row.get("id"));
+        slab.put("slabMin", valueOf(row.get("slab_min")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("slabMax", valueOf(row.get("slab_max")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("source", "CUSTOMER".equalsIgnoreCase(String.valueOf(row.get("commission_source")))
+                ? "CUSTOMER" : "BANK");
+        slab.put("mode", "PERCENT".equalsIgnoreCase(String.valueOf(row.get("commission_type"))) ? "PERCENT" : "FIXED");
+        slab.put("value", valueOf(row.get("commission_value")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("customerChargeMin", valueOf(row.get("customer_charge_min")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("retailerSplit", valueOf(row.get("retailer_split_pct")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("distributorSplit", valueOf(row.get("distributor_split_pct")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("hubSplit", valueOf(row.get("hub_split_pct")).setScale(2, RoundingMode.HALF_UP));
+        slab.put("platformSplit", valueOf(row.get("platform_split_pct")).setScale(2, RoundingMode.HALF_UP));
+        return slab;
+    }
+
+    private static BigDecimal splitPart(BigDecimal value) {
+        BigDecimal part = nonNegative(value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
+        if (part.compareTo(HUNDRED) > 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
+                    "A split cannot be more than 100%");
         }
-        Object rawMode = row != null ? row.get("surcharge_type") : null;
-        Object rawVal = row != null ? row.get("surcharge_value") : null;
-        Object rawMin = row != null ? row.get("surcharge_min") : null;
-        boolean customized = rawMode != null && !String.valueOf(rawMode).isBlank() && rawVal instanceof BigDecimal;
-        out.put("surchargeMode", customized
-                ? ("FLAT".equalsIgnoreCase(String.valueOf(rawMode)) ? "FLAT" : "PERCENT")
-                : dmtProps.defaultSurchargeMode());
-        out.put("surchargeValue", customized
-                ? ((BigDecimal) rawVal).setScale(2, RoundingMode.HALF_UP)
-                : dmtProps.defaultSurchargeValue());
-        out.put("surchargeMin", customized && rawMin instanceof BigDecimal m
-                ? m.setScale(2, RoundingMode.HALF_UP)
-                : dmtProps.defaultSurchargeMin());
-        out.put("surchargeCustomized", customized);
+        return part;
     }
 
     private void attachVendorCommission(String serviceCode, Map<String, Object> out) {
@@ -608,7 +693,8 @@ public class AdminPlatformService {
         } else if (!access.superAdminOrPlatformAdmin()) {
             sql.append(" AND u.user_type NOT IN ('SUPER_ADMIN', 'ADMIN') ");
         }
-        if ("MASTER_DISTRIBUTOR".equals(userType) || "RETAILER".equals(userType) || userType == null || userType.isBlank()) {
+        if ("MASTER_DISTRIBUTOR".equals(userType) || "RETAILER".equals(userType) || userType == null
+                || userType.isBlank()) {
             access.appendHubFilter(sql, args, "u.hub_id");
         }
         sql.append(" ORDER BY u.created_at DESC");
@@ -667,26 +753,30 @@ public class AdminPlatformService {
         }
         if ("ADMIN".equals(type) || "SUPER_ADMIN".equals(type)) {
             Integer hubCount = jdbc.queryForObject("SELECT count(*)::int FROM hubs", Integer.class);
-            Integer distCount = jdbc.queryForObject("SELECT count(*)::int FROM users WHERE user_type = 'MASTER_DISTRIBUTOR'", Integer.class);
-            Integer retCount = jdbc.queryForObject("SELECT count(*)::int FROM users WHERE user_type = 'RETAILER'", Integer.class);
+            Integer distCount = jdbc.queryForObject(
+                    "SELECT count(*)::int FROM users WHERE user_type = 'MASTER_DISTRIBUTOR'", Integer.class);
+            Integer retCount = jdbc.queryForObject("SELECT count(*)::int FROM users WHERE user_type = 'RETAILER'",
+                    Integer.class);
             user.put("platformStats", Map.of(
                     "totalHubs", hubCount != null ? hubCount : 0,
                     "totalDistributors", distCount != null ? distCount : 0,
-                    "totalRetailers", retCount != null ? retCount : 0
-            ));
+                    "totalRetailers", retCount != null ? retCount : 0));
         }
         if ("MASTER_DISTRIBUTOR".equals(type)) {
-            user.put("retailers", jdbc.queryForList("""
-                    SELECT u.id, u.full_name, u.mobile, u.code, u.status::text AS status,
-                           k.kyc_status::text AS kyc_status, k.bank_status,
-                           COALESCE(k.shop_address->>'city', k.personal_details->'permanentAddress'->>'city', k.personal_details->>'city') AS city,
-                           COALESCE(k.shop_address->>'state', k.personal_details->'permanentAddress'->>'state', k.personal_details->>'state') AS state,
-                           COALESCE(k.shop_address->>'pincode', k.personal_details->'permanentAddress'->>'pincode', k.personal_details->>'pincode') AS pincode
-                      FROM users u
-                      LEFT JOIN agent_kyc_profiles k ON k.user_id = u.id
-                     WHERE u.parent_id = ? AND u.user_type = 'RETAILER'
-                     ORDER BY u.full_name
-                    """, id));
+            user.put("retailers",
+                    jdbc.queryForList(
+                            """
+                                    SELECT u.id, u.full_name, u.mobile, u.code, u.status::text AS status,
+                                           k.kyc_status::text AS kyc_status, k.bank_status,
+                                           COALESCE(k.shop_address->>'city', k.personal_details->'permanentAddress'->>'city', k.personal_details->>'city') AS city,
+                                           COALESCE(k.shop_address->>'state', k.personal_details->'permanentAddress'->>'state', k.personal_details->>'state') AS state,
+                                           COALESCE(k.shop_address->>'pincode', k.personal_details->'permanentAddress'->>'pincode', k.personal_details->>'pincode') AS pincode
+                                      FROM users u
+                                      LEFT JOIN agent_kyc_profiles k ON k.user_id = u.id
+                                     WHERE u.parent_id = ? AND u.user_type = 'RETAILER'
+                                     ORDER BY u.full_name
+                                    """,
+                            id));
         }
         if ("RETAILER".equals(type) || "MASTER_DISTRIBUTOR".equals(type)) {
             try {
@@ -715,7 +805,7 @@ public class AdminPlatformService {
 
     @Transactional
     public Map<String, Object> createDistributor(String fullName, String mobile, String email, String password,
-                                                 UUID hubId, UUID adminId) {
+            UUID hubId, UUID adminId) {
         access.assertHub(hubId);
         requireActiveHub(hubId);
         return createUser("MASTER_DISTRIBUTOR", fullName, mobile, email, password, adminId, adminId, hubId,
@@ -724,8 +814,8 @@ public class AdminPlatformService {
 
     @Transactional
     public Map<String, Object> createRetailer(String fullName, String mobile, String email, String password,
-                                              UUID distributorId, String city, String state, String pincode,
-                                              UUID adminId) {
+            UUID distributorId, String city, String state, String pincode,
+            UUID adminId) {
         requireRetailerLocation(city, state, pincode);
         Map<String, Object> parent = one(
                 "SELECT id, user_type::text AS user_type, hub_id, status::text AS status FROM users WHERE id = ?",
@@ -755,7 +845,7 @@ public class AdminPlatformService {
 
     @Transactional
     public Map<String, Object> createHubAdmin(String fullName, String mobile, String email, String password,
-                                              UUID hubId, UUID createdBy) {
+            UUID hubId, UUID createdBy) {
         access.requireSuperAdminOrPlatformAdmin();
         if (hubId == null) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "HUB_REQUIRED", "Hub is required for Hub Admin");
@@ -767,7 +857,7 @@ public class AdminPlatformService {
 
     @Transactional
     public Map<String, Object> createPlatformAdmin(String fullName, String mobile, String email, String password,
-                                                   UUID createdBy) {
+            UUID createdBy) {
         access.requireSuperAdmin();
         return createUser("ADMIN", fullName, mobile, email, password, createdBy, createdBy, null,
                 null, null, null);
@@ -775,7 +865,7 @@ public class AdminPlatformService {
 
     @Transactional
     public Map<String, Object> createAuditor(String fullName, String mobile, String email, String password,
-                                             UUID createdBy) {
+            UUID createdBy) {
         access.requireSuperAdminOrPlatformAdmin();
         return createUser("AUDITOR", fullName, mobile, email, password, createdBy, createdBy, null,
                 null, null, null);
@@ -842,15 +932,17 @@ public class AdminPlatformService {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_USER_TYPE",
                     "Only retailers and distributors can be required to re-verify");
         }
-        jdbc.update("""
-                INSERT INTO agent_kyc_profiles (user_id, kyc_status, identity_status, personal_identity_verified, personal_status)
-                VALUES (?, 'PENDING', 'REVERIFY_REQUIRED', FALSE, 'NOT_VERIFIED')
-                ON CONFLICT (user_id) DO UPDATE
-                   SET identity_status = 'REVERIFY_REQUIRED',
-                       personal_identity_verified = FALSE,
-                       personal_status = 'NOT_VERIFIED',
-                       updated_at = now()
-                """, userId);
+        jdbc.update(
+                """
+                        INSERT INTO agent_kyc_profiles (user_id, kyc_status, identity_status, personal_identity_verified, personal_status)
+                        VALUES (?, 'PENDING', 'REVERIFY_REQUIRED', FALSE, 'NOT_VERIFIED')
+                        ON CONFLICT (user_id) DO UPDATE
+                           SET identity_status = 'REVERIFY_REQUIRED',
+                               personal_identity_verified = FALSE,
+                               personal_status = 'NOT_VERIFIED',
+                               updated_at = now()
+                        """,
+                userId);
         jdbc.update("""
                 UPDATE onboarding_journeys
                    SET status = 'EXPIRED', last_activity_at = now()
@@ -874,14 +966,16 @@ public class AdminPlatformService {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_USER_TYPE",
                     "Only retailers and distributors can be requested to update business location");
         }
-        jdbc.update("""
-                INSERT INTO agent_kyc_profiles (user_id, kyc_status, business_details)
-                VALUES (?, 'PENDING', '{"can_update": true}'::jsonb)
-                ON CONFLICT (user_id) DO UPDATE
-                   SET business_details = COALESCE(agent_kyc_profiles.business_details, '{}'::jsonb)
-                                          || jsonb_build_object('can_update', true, 'locationUpdateRequestedAt', now()::text),
-                       updated_at = now()
-                """, userId);
+        jdbc.update(
+                """
+                        INSERT INTO agent_kyc_profiles (user_id, kyc_status, business_details)
+                        VALUES (?, 'PENDING', '{"can_update": true}'::jsonb)
+                        ON CONFLICT (user_id) DO UPDATE
+                           SET business_details = COALESCE(agent_kyc_profiles.business_details, '{}'::jsonb)
+                                                  || jsonb_build_object('can_update', true, 'locationUpdateRequestedAt', now()::text),
+                               updated_at = now()
+                        """,
+                userId);
         log.info("USER_LOCATION_UPDATE_REQUESTED userId={} by={}", userId, access.me().userId());
         return getUser(userId);
     }
@@ -905,7 +999,8 @@ public class AdminPlatformService {
                     VALUES (?, ?)
                     ON CONFLICT (hub_id, user_id) DO NOTHING
                     """, hubId, userId);
-            jdbc.update("UPDATE users SET hub_id = COALESCE(hub_id, ?), updated_at = now() WHERE id = ?", hubId, userId);
+            jdbc.update("UPDATE users SET hub_id = COALESCE(hub_id, ?), updated_at = now() WHERE id = ?", hubId,
+                    userId);
             return getUser(userId);
         }
         int n = jdbc.update("UPDATE users SET hub_id = ?, updated_at = now() WHERE id = ?", hubId, userId);
@@ -980,21 +1075,28 @@ public class AdminPlatformService {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_AMOUNT", "Amount must be positive");
         }
         if (!"CREDIT".equals(direction) && !"DEBIT".equals(direction)) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_DIRECTION", "Direction must be CREDIT or DEBIT");
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_DIRECTION",
+                    "Direction must be CREDIT or DEBIT");
         }
         WalletService.WalletInfo wallet = walletService.lockByUser(userId);
         UUID txnId = transactionService.create("ADJUSTMENT", userId, wallet.walletId(), amount, BigDecimal.ZERO,
                 null, null, "ADMIN", null);
         String note = narration == null || narration.isBlank() ? "Admin wallet adjustment" : narration;
         if ("CREDIT".equals(direction)) {
-            ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, note);
+            UUID group = ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, note);
+            if (platformLedger != null) {
+                platformLedger.postBank(txnId, group, "TOPUP", "CREDIT", amount, note);
+            }
             walletService.adjustCache(wallet.walletId(), amount, BigDecimal.ZERO);
         } else {
             if (wallet.available().compareTo(amount) < 0) {
                 throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INSUFFICIENT_BALANCE",
                         "Available float is less than the debit");
             }
-            ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+            UUID group = ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+            if (platformLedger != null) {
+                platformLedger.postBank(txnId, group, "ADJUSTMENT", "DEBIT", amount, note);
+            }
             walletService.adjustCache(wallet.walletId(), amount.negate(), BigDecimal.ZERO);
         }
         transactionService.transition(txnId, "SUCCESS", null, null);
@@ -1062,7 +1164,8 @@ public class AdminPlatformService {
         String stored = "VERIFIED".equals(decision) || "COMPLETED".equals(decision) ? "COMPLETED"
                 : "REJECTED".equals(decision) || "FAILED".equals(decision) ? "FAILED" : "";
         if (stored.isBlank()) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_DECISION", "Decision must be COMPLETED or FAILED");
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_DECISION",
+                    "Decision must be COMPLETED or FAILED");
         }
         int n = kycProfiles.updateStatus(userId, stored, reason);
         if (n == 0) {
@@ -1234,7 +1337,8 @@ public class AdminPlatformService {
         if (n == 0) {
             throw ApiException.of(HttpStatus.NOT_FOUND, "MISMATCH_NOT_FOUND", "Mismatch not found");
         }
-        UUID batchId = jdbc.queryForObject("SELECT batch_id FROM recon_mismatches WHERE id = ?", UUID.class, mismatchId);
+        UUID batchId = jdbc.queryForObject("SELECT batch_id FROM recon_mismatches WHERE id = ?", UUID.class,
+                mismatchId);
         return getRecon(batchId);
     }
 
@@ -1247,16 +1351,17 @@ public class AdminPlatformService {
     }
 
     private Map<String, Object> createUser(String userType, String fullName, String mobile,
-                                           String email, String password, UUID parentId, UUID createdBy,
-                                           UUID hubId, String retailerCity, String retailerState, String retailerPincode) {
+            String email, String password, UUID parentId, UUID createdBy,
+            UUID hubId, String retailerCity, String retailerState, String retailerPincode) {
         long startMs = System.currentTimeMillis();
         log.info("ONBOARD started type={} mobile={}", userType, mask(mobile));
         try {
             assertMobileAvailableForOnboard(mobile, userType);
             UUID userId = UUID.randomUUID();
             String outletCode = switch (userType) {
-                case "RETAILER", "MASTER_DISTRIBUTOR", "SUPER_ADMIN", "ADMIN", "HUBADMIN", "AUDITOR" -> generateGfinCode(
-                        "USER_CODE_EXHAUSTED", "Could not generate a unique user code");
+                case "RETAILER", "MASTER_DISTRIBUTOR", "SUPER_ADMIN", "ADMIN", "HUBADMIN", "AUDITOR" ->
+                    generateGfinCode(
+                            "USER_CODE_EXHAUSTED", "Could not generate a unique user code");
                 default -> null;
             };
             String status = "RETAILER".equals(userType) || "MASTER_DISTRIBUTOR".equals(userType) ? "PENDING" : "ACTIVE";
@@ -1265,10 +1370,12 @@ public class AdminPlatformService {
                 throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "EMAIL_REQUIRED",
                         "A valid email is required to onboard a retailer");
             }
-            jdbc.update("""
-                    INSERT INTO users (id, user_type, parent_id, created_by, full_name, mobile, email, password_hash, status, hub_id, code)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, userId, userType, parentId, createdBy, fullName, mobile, mail,
+            jdbc.update(
+                    """
+                            INSERT INTO users (id, user_type, parent_id, created_by, full_name, mobile, email, password_hash, status, hub_id, code)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                    userId, userType, parentId, createdBy, fullName, mobile, mail,
                     passwordEncoder.encode(password), status, hubId, outletCode);
             if (("ADMIN".equals(userType) || "HUBADMIN".equals(userType)) && hubId != null) {
                 jdbc.update("""
@@ -1277,7 +1384,8 @@ public class AdminPlatformService {
                         ON CONFLICT (hub_id, user_id) DO NOTHING
                         """, hubId, userId);
             }
-            if (!"SUPER_ADMIN".equals(userType) && !"ADMIN".equals(userType) && !"HUBADMIN".equals(userType) && !"AUDITOR".equals(userType)) {
+            if (!"SUPER_ADMIN".equals(userType) && !"ADMIN".equals(userType) && !"HUBADMIN".equals(userType)
+                    && !"AUDITOR".equals(userType)) {
                 walletService.createForUser(userId);
             }
             if ("RETAILER".equals(userType) || "MASTER_DISTRIBUTOR".equals(userType) || "HUBADMIN".equals(userType)) {
@@ -1371,23 +1479,25 @@ public class AdminPlatformService {
     }
 
     private Map<String, Object> loadAgentKyc(UUID userId) {
-        List<Map<String, Object>> kyc = jdbc.queryForList("""
-                SELECT shop_name, gstin, kyc_status::text AS kyc_status, bank_status, rejection_reason,
-                       identity_status, identity_verified_at, bank_verification_status,
-                       personal_status, business_status, agreement_status,
-                       COALESCE(personal_identity_verified, FALSE) AS personal_identity_verified,
-                       COALESCE(business_verified, FALSE) AS business_verified,
-                       COALESCE(aadhaar_pan_linked, FALSE) AS aadhaar_pan_linked,
-                       business_reviewed_by, business_reviewed_at, business_review_note,
-                       business_details->>'entityType' AS entity_type,
-                       ovd_type, aadhaar_last4, aadhaar_verified_at, pan_last4, pan_verified_at, created_at,
-                       paysprint_onboard_issued_at,
-                       COALESCE(face_review_status, 'PENDING') AS face_review_status,
-                       COALESCE(shop_address->>'city', personal_details->'permanentAddress'->>'city', personal_details->>'city') AS city,
-                       COALESCE(shop_address->>'state', personal_details->'permanentAddress'->>'state', personal_details->>'state') AS state,
-                       COALESCE(shop_address->>'pincode', personal_details->'permanentAddress'->>'pincode', personal_details->>'pincode') AS pincode
-                  FROM agent_kyc_profiles WHERE user_id = ?
-                """, userId);
+        List<Map<String, Object>> kyc = jdbc.queryForList(
+                """
+                        SELECT shop_name, gstin, kyc_status::text AS kyc_status, bank_status, rejection_reason,
+                               identity_status, identity_verified_at, bank_verification_status,
+                               personal_status, business_status, agreement_status,
+                               COALESCE(personal_identity_verified, FALSE) AS personal_identity_verified,
+                               COALESCE(business_verified, FALSE) AS business_verified,
+                               COALESCE(aadhaar_pan_linked, FALSE) AS aadhaar_pan_linked,
+                               business_reviewed_by, business_reviewed_at, business_review_note,
+                               business_details->>'entityType' AS entity_type,
+                               ovd_type, aadhaar_last4, aadhaar_verified_at, pan_last4, pan_verified_at, created_at,
+                               paysprint_onboard_issued_at,
+                               COALESCE(face_review_status, 'PENDING') AS face_review_status,
+                               COALESCE(shop_address->>'city', personal_details->'permanentAddress'->>'city', personal_details->>'city') AS city,
+                               COALESCE(shop_address->>'state', personal_details->'permanentAddress'->>'state', personal_details->>'state') AS state,
+                               COALESCE(shop_address->>'pincode', personal_details->'permanentAddress'->>'pincode', personal_details->>'pincode') AS pincode
+                          FROM agent_kyc_profiles WHERE user_id = ?
+                        """,
+                userId);
         if (kyc.isEmpty()) {
             return null;
         }
@@ -1438,7 +1548,8 @@ public class AdminPlatformService {
                   LEFT JOIN users c ON c.id = u.created_by
                   LEFT JOIN hubs h ON h.id = u.hub_id
                   LEFT JOIN agent_kyc_profiles k ON k.user_id = u.id
-                """ + (where == null ? "" : " " + where);
+                """
+                + (where == null ? "" : " " + where);
     }
 
     private static String mask(String mobile) {

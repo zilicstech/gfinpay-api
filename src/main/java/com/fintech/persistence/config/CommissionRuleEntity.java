@@ -57,6 +57,27 @@ public class CommissionRuleEntity {
     @Column(name = "surcharge_min")
     private BigDecimal surchargeMin;
 
+    @Column(name = "commission_source", nullable = false, columnDefinition = "text")
+    private String commissionSource;
+
+    @Column(name = "commission_value", nullable = false)
+    private BigDecimal commissionValue;
+
+    @Column(name = "customer_charge_min", nullable = false)
+    private BigDecimal customerChargeMin;
+
+    @Column(name = "retailer_split_pct", nullable = false)
+    private BigDecimal retailerSplitPct;
+
+    @Column(name = "distributor_split_pct", nullable = false)
+    private BigDecimal distributorSplitPct;
+
+    @Column(name = "hub_split_pct", nullable = false)
+    private BigDecimal hubSplitPct;
+
+    @Column(name = "platform_split_pct", nullable = false)
+    private BigDecimal platformSplitPct;
+
     @Column(name = "effective_from", nullable = false)
     private OffsetDateTime effectiveFrom;
 

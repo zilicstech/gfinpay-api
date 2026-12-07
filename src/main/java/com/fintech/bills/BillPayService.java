@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fintech.commission.CommissionEngine;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.ServiceSettlement;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
@@ -42,6 +43,12 @@ public class BillPayService {
     private final TransactionService transactionService;
     private final WalletService walletService;
     private final CommissionEngine commissionEngine;
+    private PlatformLedgerService platformLedger;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
 
     public BillPayService(JdbcTemplate jdbc, ObjectMapper mapper, KbillClient kbill,
                           PlatformServiceGate services,
@@ -252,6 +259,10 @@ public class BillPayService {
             } catch (RuntimeException e) {
                 log.error("BILL_PAY wallet settle failed after partner success partnerRef={}", partnerRef, e);
                 throw e;
+            }
+            if (platformLedger != null) {
+                platformLedger.postBank(settled.transactionId(), null, "PRINCIPAL", "DEBIT", settled.amount(),
+                        "BBPS biller payment");
             }
 
             String fetchJson = mapper.writeValueAsString(billFetch);

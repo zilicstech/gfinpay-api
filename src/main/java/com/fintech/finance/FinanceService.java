@@ -2,6 +2,7 @@ package com.fintech.finance;
 
 import com.fintech.identity.AdminAccess;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.onboarding.JourneyTracker;
@@ -74,6 +75,12 @@ public class FinanceService {
     private final WalletService walletService;
     private final LedgerService ledgerService;
     private final TransactionService transactionService;
+    private PlatformLedgerService platformLedger;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
 
     private final FinanceRequestRepository financeRequests;
     private final UserRepository users;
@@ -496,7 +503,10 @@ public class FinanceService {
         WalletService.WalletInfo wallet = walletService.lockByUser(userId);
         UUID txnId = transactionService.create("ADJUSTMENT", userId, wallet.walletId(), amount, BigDecimal.ZERO,
                 null, null, "AUDITOR", null);
-        ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, note);
+        UUID group = ledgerService.post(txnId, wallet.walletId(), "CREDIT", amount, note);
+        if (platformLedger != null) {
+            platformLedger.postBank(txnId, group, "TOPUP", "CREDIT", amount, note);
+        }
         walletService.adjustCache(wallet.walletId(), amount, BigDecimal.ZERO);
         transactionService.transition(txnId, "SUCCESS", null, null);
         return txnId;
@@ -510,7 +520,10 @@ public class FinanceService {
         }
         UUID txnId = transactionService.create("ADJUSTMENT", userId, wallet.walletId(), amount, BigDecimal.ZERO,
                 null, null, "AUDITOR", null);
-        ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+        UUID group = ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+        if (platformLedger != null) {
+            platformLedger.postBank(txnId, group, "ADJUSTMENT", "DEBIT", amount, note);
+        }
         walletService.adjustCache(wallet.walletId(), amount.negate(), BigDecimal.ZERO);
         transactionService.transition(txnId, "SUCCESS", null, null);
         return txnId;
@@ -524,7 +537,10 @@ public class FinanceService {
         }
         UUID txnId = transactionService.create("EARNINGS_WITHDRAW", userId, wallet.walletId(), amount, BigDecimal.ZERO,
                 null, null, "REWARDS", null);
-        ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+        UUID group = ledgerService.post(txnId, wallet.walletId(), "DEBIT", amount, note);
+        if (platformLedger != null) {
+            platformLedger.postBank(txnId, group, "SETTLEMENT", "DEBIT", amount, note);
+        }
         walletService.adjustCache(wallet.walletId(), amount.negate(), BigDecimal.ZERO);
         transactionService.transition(txnId, "SUCCESS", null, null);
         return txnId;

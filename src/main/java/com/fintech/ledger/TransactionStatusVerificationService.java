@@ -51,7 +51,13 @@ public class TransactionStatusVerificationService {
     private final TransactionService transactionService;
     private final WalletService walletService;
     private final LedgerService ledgerService;
+    private PlatformLedgerService platformLedger;
     private DmtCasaService dmtCasaService;
+
+    @Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
 
     @Autowired(required = false)
     public void setDmtCasaService(DmtCasaService dmtCasaService) {
@@ -132,7 +138,8 @@ public class TransactionStatusVerificationService {
         out.put("currentState", currentState);
         out.put("changed", changed);
         out.put("verifiedAt", Instant.now());
-        out.put("message", (!changed && customMessage != null) ? customMessage : buildSummaryMessage(currentState, changed));
+        out.put("message",
+                (!changed && customMessage != null) ? customMessage : buildSummaryMessage(currentState, changed));
         return out;
     }
 
@@ -158,16 +165,20 @@ public class TransactionStatusVerificationService {
         out.put("changed", changed);
         out.put("verifiedAt", Instant.now());
         out.put("callbacks", matchingCallbacks);
-        out.put("message", (!changed && customMessage != null) ? customMessage : buildSummaryMessage(currentState, changed));
+        out.put("message",
+                (!changed && customMessage != null) ? customMessage : buildSummaryMessage(currentState, changed));
         return out;
     }
 
     /**
-     * Allows an Admin to manually finalize a stuck {@code HOLD} / {@code PENDING} / {@code INITIATED}
+     * Allows an Admin to manually finalize a stuck {@code HOLD} / {@code PENDING} /
+     * {@code INITIATED}
      * transaction when the upstream banking switch is unresponsive:
      * <ul>
-     *   <li>{@code CONFIRM} ({@code SUCCESS}): finalizes wallet deduction (releases hold or debits if not yet debited)</li>
-     *   <li>{@code REVERSE} ({@code REVERSED}): releases hold and credits funds back to the retailer's wallet</li>
+     * <li>{@code CONFIRM} ({@code SUCCESS}): finalizes wallet deduction (releases
+     * hold or debits if not yet debited)</li>
+     * <li>{@code REVERSE} ({@code REVERSED}): releases hold and credits funds back
+     * to the retailer's wallet</li>
      * </ul>
      */
     @Transactional
@@ -284,12 +295,17 @@ public class TransactionStatusVerificationService {
                             "Retailer available wallet balance (₹" + wallet.available()
                                     + ") is less than required deduction (₹" + total + ").");
                 }
-                ledgerService.post(txnId, walletId, "DEBIT", total, txnType + " confirmed by Admin");
+                UUID group = ledgerService.post(txnId, walletId, "DEBIT", total, txnType + " confirmed by Admin");
+                if (platformLedger != null) {
+                    platformLedger.postBank(txnId, group, "PRINCIPAL", "DEBIT", amount,
+                            txnType + " confirmed by Admin");
+                }
                 walletService.adjustCache(walletId, total.negate(), BigDecimal.ZERO);
             }
             transactionService.transition(txnId, "SUCCESS", cleanRef, null);
         } else {
-            BigDecimal refundAmount = netDebited.signum() > 0 ? netDebited : ("HOLD".equals(previousState) ? total : BigDecimal.ZERO);
+            BigDecimal refundAmount = netDebited.signum() > 0 ? netDebited
+                    : ("HOLD".equals(previousState) ? total : BigDecimal.ZERO);
             BigDecimal holdToRelease = "HOLD".equals(previousState) ? wallet.hold().min(total) : BigDecimal.ZERO;
             if (refundAmount.signum() > 0) {
                 ledgerService.post(txnId, walletId, "CREDIT", refundAmount, "Admin reversal: " + cleanReason);
@@ -338,7 +354,8 @@ public class TransactionStatusVerificationService {
         } else if ("DMT".equalsIgnoreCase(txnType) && dmtCasaService != null) {
             Map<String, Object> dmtRes = dmtCasaService.reconcileByTransactionId(txnId, forceAdmin);
             if (dmtRes != null) {
-                if (Boolean.TRUE.equals(dmtRes.get("statusCheckThrottled")) && dmtRes.get("statusCheckMessage") != null) {
+                if (Boolean.TRUE.equals(dmtRes.get("statusCheckThrottled"))
+                        && dmtRes.get("statusCheckMessage") != null) {
                     return String.valueOf(dmtRes.get("statusCheckMessage"));
                 }
                 if (dmtRes.get("reconfirmedAt") != null && "SUCCESS".equalsIgnoreCase(str(dmtRes.get("state")))) {
@@ -425,7 +442,8 @@ public class TransactionStatusVerificationService {
     private static void addIfPresent(List<String> list, Object val) {
         if (val != null) {
             String s = String.valueOf(val).trim();
-            if (!s.isEmpty()) list.add(s);
+            if (!s.isEmpty())
+                list.add(s);
         }
     }
 
@@ -433,4 +451,3 @@ public class TransactionStatusVerificationService {
         return val == null ? "" : String.valueOf(val).trim();
     }
 }
-

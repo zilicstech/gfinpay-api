@@ -28,8 +28,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Admin-facing multi-provider onboarding orchestrator (Step 1: Onboard to Emerald with default pipe {@code INSTANTPAY},
- * bank sync, live outlet refresh, per-retailer channel toggles, and 24-column multi-vendor CSV export).
+ * Admin-facing multi-provider onboarding orchestrator (Step 1: Onboard to
+ * Emerald with default pipe {@code INSTANTPAY},
+ * bank sync, live outlet refresh, per-retailer channel toggles, and 24-column
+ * multi-vendor CSV export).
  */
 @Service
 public class ProviderOnboardingService {
@@ -39,7 +41,8 @@ public class ProviderOnboardingService {
     public static final String PROVIDER_ISERVEU = "ISERVEU";
     public static final String PROVIDER_INSTANTPAY = "INSTANTPAY";
 
-    public record ProviderPriority(String providerCode, Integer priority) {}
+    public record ProviderPriority(String providerCode, Integer priority) {
+    }
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -114,19 +117,22 @@ public class ProviderOnboardingService {
         access.assertNetworkUser(userId);
         ensureProfileRow(userId);
 
-        // Allow Admin to backfill missing 12-digit Aadhaar or email for legacy retailers prior to onboarding
+        // Allow Admin to backfill missing 12-digit Aadhaar or email for legacy
+        // retailers prior to onboarding
         if (aadhaarOverride != null && !aadhaarOverride.isBlank()) {
             String last4 = jdbc.queryForObject(
                     "SELECT COALESCE(aadhaar_last4, '') FROM agent_kyc_profiles WHERE user_id = ?",
                     String.class, userId);
             String validAadhaar = AadhaarValidator.validateAndNormalize(aadhaarOverride, last4);
-            jdbc.update("""
-                    UPDATE agent_kyc_profiles
-                       SET aadhaar_enc = ?,
-                           aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
-                           updated_at = now()
-                     WHERE user_id = ?
-                    """, fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8), userId);
+            jdbc.update(
+                    """
+                            UPDATE agent_kyc_profiles
+                               SET aadhaar_enc = ?,
+                                   aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
+                                   updated_at = now()
+                             WHERE user_id = ?
+                            """,
+                    fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8), userId);
         }
         if (emailOverride != null && !emailOverride.isBlank()) {
             String cleanEmail = emailOverride.trim().toLowerCase(Locale.ROOT);
@@ -177,7 +183,8 @@ public class ProviderOnboardingService {
             outletCode = createRes.outletCode();
             pipes = createRes.pipes();
 
-            // Idempotent recovery: if merchant mobile/PAN already exists on Emerald under this entity, locate it via /outlets/all or existing DB row
+            // Idempotent recovery: if merchant mobile/PAN already exists on Emerald under
+            // this entity, locate it via /outlets/all or existing DB row
             if ((outletCode == null || outletCode.isBlank())
                     && createRes.message() != null
                     && createRes.message().toLowerCase(Locale.ROOT).contains("already")) {
@@ -213,7 +220,8 @@ public class ProviderOnboardingService {
         }
 
         UUID merchantAccountId = upsertMerchantAccount(
-                userId, PROVIDER_EMERALD, emeraldProps.entityCode(), outletCode, "ACTIVE", admin.userId(), createRes.raw());
+                userId, PROVIDER_EMERALD, emeraldProps.entityCode(), outletCode, "ACTIVE", admin.userId(),
+                createRes.raw());
 
         EmeraldClient.OutletPipeSummary matchedPipe = pipes.stream()
                 .filter(p -> pipe.equalsIgnoreCase(p.pipeCode()))
@@ -243,12 +251,14 @@ public class ProviderOnboardingService {
         log.info("EMERALD onboarded user={} outlet={} pipe={} pipeOutlet={} byAdmin={}",
                 userId, outletCode, pipe, pipeOutletCode, admin.userId());
 
-        // Step 1b: Immediately link and sync the retailer's primary active bank account on Emerald
+        // Step 1b: Immediately link and sync the retailer's primary active bank account
+        // on Emerald
         if (d.bankAccountId() != null) {
             try {
                 syncEmeraldBankInternal(userId, d, outletCode, pipe, channelId);
             } catch (Exception ex) {
-                log.warn("EMERALD initial bank sync failed for user={} outlet={}: {}", userId, outletCode, ex.getMessage());
+                log.warn("EMERALD initial bank sync failed for user={} outlet={}: {}", userId, outletCode,
+                        ex.getMessage());
             }
         }
 
@@ -288,28 +298,32 @@ public class ProviderOnboardingService {
         requireInstantPayConfigured();
         ensureProfileRow(userId);
 
-        RetailerOnboardingProfileAssembler.InstantPayOnboardingProfile initialProfile =
-                assembler.assembleForInstantPay(userId);
+        RetailerOnboardingProfileAssembler.InstantPayOnboardingProfile initialProfile = assembler
+                .assembleForInstantPay(userId);
 
         if (aadhaarOverride != null && !aadhaarOverride.isBlank()) {
             String validAadhaar = AadhaarValidator.validateAndNormalize(aadhaarOverride, initialProfile.aadhaarLast4());
             if (initialProfile.externalSignatoryId() != null) {
-                jdbc.update("""
-                        UPDATE business_signatories
-                           SET aadhaar_enc = ?,
-                               aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
-                               updated_at = now()
-                         WHERE id = ? AND user_id = ?
-                        """, fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8),
+                jdbc.update(
+                        """
+                                UPDATE business_signatories
+                                   SET aadhaar_enc = ?,
+                                       aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
+                                       updated_at = now()
+                                 WHERE id = ? AND user_id = ?
+                                """,
+                        fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8),
                         initialProfile.externalSignatoryId(), userId);
             } else {
-                jdbc.update("""
-                        UPDATE agent_kyc_profiles
-                           SET aadhaar_enc = ?,
-                               aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
-                               updated_at = now()
-                         WHERE user_id = ?
-                        """, fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8), userId);
+                jdbc.update(
+                        """
+                                UPDATE agent_kyc_profiles
+                                   SET aadhaar_enc = ?,
+                                       aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
+                                       updated_at = now()
+                                 WHERE user_id = ?
+                                """,
+                        fieldCipher.encrypt(validAadhaar), validAadhaar.substring(8), userId);
             }
         }
         if (emailOverride != null && !emailOverride.isBlank()) {
@@ -324,7 +338,8 @@ public class ProviderOnboardingService {
         RetailerOnboardingProfileAssembler.InstantPayOnboardingProfile ip = assembler.assembleForInstantPay(userId);
         if (!ip.readyForInstantPay()) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "ONBOARDING_FIELDS_MISSING",
-                    "Missing required retailer fields for InstantPay onboarding: " + String.join(", ", ip.missingFields()));
+                    "Missing required retailer fields for InstantPay onboarding: "
+                            + String.join(", ", ip.missingFields()));
         }
 
         UUID channelId = ensureInstantPayChannel();
@@ -348,7 +363,8 @@ public class ProviderOnboardingService {
                     ip.gstin()));
             outletId = minKycRes.outletId();
 
-            // Idempotent recovery: if already registered on InstantPay, look up by mobile or PAN via /user/outlet/list
+            // Idempotent recovery: if already registered on InstantPay, look up by mobile
+            // or PAN via /user/outlet/list
             if (outletId == null || outletId.isBlank()) {
                 InstantPayClient.OutletListResponse byMob = instantPayClient.listOutlets(1, 20, 0, ip.mobile(), "");
                 if (!byMob.records().isEmpty()) {
@@ -356,7 +372,8 @@ public class ProviderOnboardingService {
                 }
             }
             if (outletId == null || outletId.isBlank()) {
-                InstantPayClient.OutletListResponse byPan = instantPayClient.listOutlets(1, 20, 0, "", ip.individualPan());
+                InstantPayClient.OutletListResponse byPan = instantPayClient.listOutlets(1, 20, 0, "",
+                        ip.individualPan());
                 if (!byPan.records().isEmpty()) {
                     outletId = byPan.records().get(0).outletId();
                 }
@@ -387,7 +404,8 @@ public class ProviderOnboardingService {
             try (var ignored = EmeraldTraceContext.open(userId, "STEP1_EKYC_CHECK", ip.bcAgentId())) {
                 String spkey = instantPayProps != null ? instantPayProps.defaultSpkey() : "WAP";
                 String gw = instantPayProps != null ? instantPayProps.defaultGw() : "JA";
-                InstantPayClient.BiometricStatusResponse bio = instantPayClient.checkBiometricKycStatus(outletId, spkey, gw);
+                InstantPayClient.BiometricStatusResponse bio = instantPayClient.checkBiometricKycStatus(outletId, spkey,
+                        gw);
                 initialKyc = resolveInstantPayKycState(bio);
             } catch (Exception ex) {
                 log.warn("INSTANTPAY initial biometric status check skipped user={} outlet={}: {}",
@@ -396,29 +414,32 @@ public class ProviderOnboardingService {
         }
 
         Integer defaultPriority = nextAvailablePriority(userId, channelId);
-        jdbc.update("""
-                INSERT INTO provider_pipe_activations
-                    (id, user_id, channel_id, merchant_account_id, pipe_outlet_code,
-                     onboarding_status, kyc_status, enabled_for_retailer, retailer_priority, last_synced_at)
-                VALUES (?, ?, ?, ?, ?, 'ONBOARDED', ?, FALSE, ?, now())
-                ON CONFLICT (user_id, channel_id) DO UPDATE
-                   SET merchant_account_id = EXCLUDED.merchant_account_id,
-                       pipe_outlet_code = EXCLUDED.pipe_outlet_code,
-                       onboarding_status = 'ONBOARDED',
-                       kyc_status = CASE
-                           WHEN provider_pipe_activations.kyc_status = 'FULL_KYC' THEN 'FULL_KYC'
-                           ELSE EXCLUDED.kyc_status
-                       END,
-                       retailer_priority = COALESCE(provider_pipe_activations.retailer_priority, EXCLUDED.retailer_priority),
-                       last_error = NULL,
-                       last_synced_at = now(),
-                       updated_at = now()
-                """, UUID.randomUUID(), userId, channelId, merchantAccountId, outletId, initialKyc, defaultPriority);
+        jdbc.update(
+                """
+                        INSERT INTO provider_pipe_activations
+                            (id, user_id, channel_id, merchant_account_id, pipe_outlet_code,
+                             onboarding_status, kyc_status, enabled_for_retailer, retailer_priority, last_synced_at)
+                        VALUES (?, ?, ?, ?, ?, 'ONBOARDED', ?, FALSE, ?, now())
+                        ON CONFLICT (user_id, channel_id) DO UPDATE
+                           SET merchant_account_id = EXCLUDED.merchant_account_id,
+                               pipe_outlet_code = EXCLUDED.pipe_outlet_code,
+                               onboarding_status = 'ONBOARDED',
+                               kyc_status = CASE
+                                   WHEN provider_pipe_activations.kyc_status = 'FULL_KYC' THEN 'FULL_KYC'
+                                   ELSE EXCLUDED.kyc_status
+                               END,
+                               retailer_priority = COALESCE(provider_pipe_activations.retailer_priority, EXCLUDED.retailer_priority),
+                               last_error = NULL,
+                               last_synced_at = now(),
+                               updated_at = now()
+                        """,
+                UUID.randomUUID(), userId, channelId, merchantAccountId, outletId, initialKyc, defaultPriority);
 
         log.info("INSTANTPAY onboarded user={} outlet={} panSource={} kyc={} byAdmin={}",
                 userId, outletId, ip.panSource(), initialKyc, admin.userId());
 
-        // Mandatory Step 1b: immediately add retailer's verified bank account on InstantPay so payouts match 1:1
+        // Mandatory Step 1b: immediately add retailer's verified bank account on
+        // InstantPay so payouts match 1:1
         if (ip.bankAccountId() != null) {
             try {
                 syncInstantPayBankInternal(userId, ip, outletId, channelId);
@@ -466,32 +487,36 @@ public class ProviderOnboardingService {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "CHANNEL_NOT_FOUND",
                     "iServeU channel is not available.");
         }
-        UUID merchantId = upsertMerchantAccount(userId, PROVIDER_ISERVEU, "ISERVEU", account, "ACTIVE", admin.userId(), Map.of(
-                "accountNumber", account,
-                "payeeVpa", vpa));
+        UUID merchantId = upsertMerchantAccount(userId, PROVIDER_ISERVEU, "ISERVEU", account, "ACTIVE", admin.userId(),
+                Map.of(
+                        "accountNumber", account,
+                        "payeeVpa", vpa));
         for (UUID channelId : channels) {
-            jdbc.update("""
-                    INSERT INTO provider_pipe_activations
-                        (id, user_id, channel_id, merchant_account_id, pipe_outlet_code, payee_vpa,
-                         onboarding_status, kyc_status, enabled_for_retailer, last_synced_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'ONBOARDED', 'NOT_REQUIRED', FALSE, now())
-                    ON CONFLICT (user_id, channel_id) DO UPDATE
-                       SET merchant_account_id = EXCLUDED.merchant_account_id,
-                           pipe_outlet_code = EXCLUDED.pipe_outlet_code,
-                           payee_vpa = CASE WHEN EXCLUDED.payee_vpa <> '' THEN EXCLUDED.payee_vpa ELSE provider_pipe_activations.payee_vpa END,
-                           onboarding_status = 'ONBOARDED',
-                           kyc_status = 'NOT_REQUIRED',
-                           last_error = NULL,
-                           last_synced_at = now(),
-                           updated_at = now()
-                    """, UUID.randomUUID(), userId, channelId, merchantId, account, vpa);
+            jdbc.update(
+                    """
+                            INSERT INTO provider_pipe_activations
+                                (id, user_id, channel_id, merchant_account_id, pipe_outlet_code, payee_vpa,
+                                 onboarding_status, kyc_status, enabled_for_retailer, last_synced_at)
+                            VALUES (?, ?, ?, ?, ?, ?, 'ONBOARDED', 'NOT_REQUIRED', FALSE, now())
+                            ON CONFLICT (user_id, channel_id) DO UPDATE
+                               SET merchant_account_id = EXCLUDED.merchant_account_id,
+                                   pipe_outlet_code = EXCLUDED.pipe_outlet_code,
+                                   payee_vpa = CASE WHEN EXCLUDED.payee_vpa <> '' THEN EXCLUDED.payee_vpa ELSE provider_pipe_activations.payee_vpa END,
+                                   onboarding_status = 'ONBOARDED',
+                                   kyc_status = 'NOT_REQUIRED',
+                                   last_error = NULL,
+                                   last_synced_at = now(),
+                                   updated_at = now()
+                            """,
+                    UUID.randomUUID(), userId, channelId, merchantId, account, vpa);
         }
         log.info("ISERVEU recorded user={} channels={} byAdmin={}", userId, channels.size(), admin.userId());
         return buildAdminView(userId);
     }
 
     @Transactional
-    public Map<String, Object> setProviderPriorities(AuthPrincipal admin, UUID userId, List<ProviderPriority> priorities) {
+    public Map<String, Object> setProviderPriorities(AuthPrincipal admin, UUID userId,
+            List<ProviderPriority> priorities) {
         access.assertNetworkUser(userId);
         if (priorities == null || priorities.isEmpty()) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "PRIORITY_REQUIRED",
@@ -559,7 +584,8 @@ public class ProviderOnboardingService {
     }
 
     @Transactional
-    public Map<String, Object> syncProviderBank(AuthPrincipal admin, UUID userId, String providerCodeRaw, String pipeCode) {
+    public Map<String, Object> syncProviderBank(AuthPrincipal admin, UUID userId, String providerCodeRaw,
+            String pipeCode) {
         String providerCode = normalizeProviderCode(providerCodeRaw);
         if (PROVIDER_EMERALD.equals(providerCode)) {
             return syncEmeraldBank(admin, userId, pipeCode);
@@ -647,8 +673,10 @@ public class ProviderOnboardingService {
     }
 
     /**
-     * Live status sync used by both Admin refresh and Retailer Login / Cash page checks (Step 3).
-     * Never throws if upstream gateway is unreachable during passive retailer checks when {@code swallowNetworkErrors=true}.
+     * Live status sync used by both Admin refresh and Retailer Login / Cash page
+     * checks (Step 3).
+     * Never throws if upstream gateway is unreachable during passive retailer
+     * checks when {@code swallowNetworkErrors=true}.
      */
     @Transactional
     public boolean syncFromEmeraldLive(UUID userId) {
@@ -709,7 +737,8 @@ public class ProviderOnboardingService {
                     userId, channelId);
         }
 
-        // Only trust bankAccounts[].pipeSyncStatus when Emerald explicitly returns it (see Emerald Issue #2)
+        // Only trust bankAccounts[].pipeSyncStatus when Emerald explicitly returns it
+        // (see Emerald Issue #2)
         for (EmeraldClient.OutletBankSummary b : details.bankAccounts()) {
             if ("SYNCED".equalsIgnoreCase(b.pipeSyncStatus())) {
                 jdbc.update("""
@@ -1095,14 +1124,16 @@ public class ProviderOnboardingService {
     }
 
     private UUID ensureEmeraldChannel(String pipeCode) {
-        String pipe = (pipeCode == null || pipeCode.isBlank()) ? "INSTANTPAY" : pipeCode.trim().toUpperCase(Locale.ROOT);
+        String pipe = (pipeCode == null || pipeCode.isBlank()) ? "INSTANTPAY"
+                : pipeCode.trim().toUpperCase(Locale.ROOT);
         List<UUID> existing = jdbc.queryForList("""
                 SELECT id FROM service_provider_channels WHERE provider_code = ? AND pipe_code = ?
                 """, UUID.class, PROVIDER_EMERALD, pipe);
         if (!existing.isEmpty()) {
             return existing.get(0);
         }
-        String nextKey = "ch_cash_" + (jdbc.queryForObject("SELECT COUNT(*)::int + 1 FROM service_provider_channels", Integer.class));
+        String nextKey = "ch_cash_"
+                + (jdbc.queryForObject("SELECT COUNT(*)::int + 1 FROM service_provider_channels", Integer.class));
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO service_provider_channels
@@ -1124,18 +1155,20 @@ public class ProviderOnboardingService {
             UUID adminId,
             Map<String, Object> raw) {
         UUID id = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO provider_merchant_accounts
-                    (id, user_id, provider_code, entity_code, outlet_code, status, onboarded_by, onboarded_at, last_synced_at, raw_outlet)
-                VALUES (?, ?, ?, ?, ?, ?, ?, now(), now(), ?::jsonb)
-                ON CONFLICT (user_id, provider_code) DO UPDATE
-                   SET entity_code = EXCLUDED.entity_code,
-                       outlet_code = EXCLUDED.outlet_code,
-                       status = EXCLUDED.status,
-                       last_synced_at = now(),
-                       raw_outlet = EXCLUDED.raw_outlet,
-                       updated_at = now()
-                """, id, userId, providerCode, entityCode, outletCode, status, adminId, toJson(raw));
+        jdbc.update(
+                """
+                        INSERT INTO provider_merchant_accounts
+                            (id, user_id, provider_code, entity_code, outlet_code, status, onboarded_by, onboarded_at, last_synced_at, raw_outlet)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, now(), now(), ?::jsonb)
+                        ON CONFLICT (user_id, provider_code) DO UPDATE
+                           SET entity_code = EXCLUDED.entity_code,
+                               outlet_code = EXCLUDED.outlet_code,
+                               status = EXCLUDED.status,
+                               last_synced_at = now(),
+                               raw_outlet = EXCLUDED.raw_outlet,
+                               updated_at = now()
+                        """,
+                id, userId, providerCode, entityCode, outletCode, status, adminId, toJson(raw));
         return jdbc.queryForObject(
                 "SELECT id FROM provider_merchant_accounts WHERE user_id = ? AND provider_code = ?",
                 UUID.class, userId, providerCode);
@@ -1151,24 +1184,27 @@ public class ProviderOnboardingService {
             String lastError) {
         UUID id = UUID.randomUUID();
         Integer defaultPriority = nextAvailablePriority(userId, channelId);
-        jdbc.update("""
-                INSERT INTO provider_pipe_activations
-                    (id, user_id, channel_id, merchant_account_id, pipe_outlet_code, onboarding_status, kyc_status, retailer_priority, last_error, last_synced_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
-                ON CONFLICT (user_id, channel_id) DO UPDATE
-                   SET merchant_account_id = EXCLUDED.merchant_account_id,
-                       pipe_outlet_code = CASE WHEN EXCLUDED.pipe_outlet_code <> '' THEN EXCLUDED.pipe_outlet_code ELSE provider_pipe_activations.pipe_outlet_code END,
-                       onboarding_status = EXCLUDED.onboarding_status,
-                       kyc_status = CASE
-                           WHEN provider_pipe_activations.kyc_status = 'FULL_KYC' THEN 'FULL_KYC'
-                           ELSE EXCLUDED.kyc_status
-                       END,
-                       retailer_priority = COALESCE(provider_pipe_activations.retailer_priority, EXCLUDED.retailer_priority),
-                       last_error = EXCLUDED.last_error,
-                       last_synced_at = now(),
-                       updated_at = now()
-                """, id, userId, channelId, merchantAccountId,
-                pipeOutletCode == null ? "" : pipeOutletCode, onboardingStatus, initialKycStatus, defaultPriority, lastError);
+        jdbc.update(
+                """
+                        INSERT INTO provider_pipe_activations
+                            (id, user_id, channel_id, merchant_account_id, pipe_outlet_code, onboarding_status, kyc_status, retailer_priority, last_error, last_synced_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now())
+                        ON CONFLICT (user_id, channel_id) DO UPDATE
+                           SET merchant_account_id = EXCLUDED.merchant_account_id,
+                               pipe_outlet_code = CASE WHEN EXCLUDED.pipe_outlet_code <> '' THEN EXCLUDED.pipe_outlet_code ELSE provider_pipe_activations.pipe_outlet_code END,
+                               onboarding_status = EXCLUDED.onboarding_status,
+                               kyc_status = CASE
+                                   WHEN provider_pipe_activations.kyc_status = 'FULL_KYC' THEN 'FULL_KYC'
+                                   ELSE EXCLUDED.kyc_status
+                               END,
+                               retailer_priority = COALESCE(provider_pipe_activations.retailer_priority, EXCLUDED.retailer_priority),
+                               last_error = EXCLUDED.last_error,
+                               last_synced_at = now(),
+                               updated_at = now()
+                        """,
+                id, userId, channelId, merchantAccountId,
+                pipeOutletCode == null ? "" : pipeOutletCode, onboardingStatus, initialKycStatus, defaultPriority,
+                lastError);
     }
 
     private String requireEmeraldOutletCode(UUID userId) {
@@ -1203,13 +1239,15 @@ public class ProviderOnboardingService {
             return existing.get(0);
         }
         UUID id = UUID.fromString("e1000000-0000-0000-0000-000000000042");
-        jdbc.update("""
-                INSERT INTO service_provider_channels
-                    (id, channel_key, provider_code, pipe_code, display_label, supports_dmt, priority_order, config_json)
-                VALUES (?, 'ch_instantpay_direct', ?, 'DIRECT', 'InstantPay · Direct', TRUE, 2,
-                        '{"spkey":"WAP","gw":"JA","upiCashout":{"min":100,"max":5000,"step":100},"dmt":{"min":100,"maxPerTxn":5000,"monthlyLimit":25000}}'::jsonb)
-                ON CONFLICT (provider_code, pipe_code) DO NOTHING
-                """, id, PROVIDER_INSTANTPAY);
+        jdbc.update(
+                """
+                        INSERT INTO service_provider_channels
+                            (id, channel_key, provider_code, pipe_code, display_label, supports_dmt, priority_order, config_json)
+                        VALUES (?, 'ch_instantpay_direct', ?, 'DIRECT', 'InstantPay · Direct', TRUE, 2,
+                                '{"spkey":"WAP","gw":"JA","upiCashout":{"min":100,"max":5000,"step":100},"dmt":{"min":100,"maxPerTxn":5000,"monthlyLimit":25000}}'::jsonb)
+                        ON CONFLICT (provider_code, pipe_code) DO NOTHING
+                        """,
+                id, PROVIDER_INSTANTPAY);
         return jdbc.queryForObject(
                 "SELECT id FROM service_provider_channels WHERE provider_code = ? AND pipe_code = 'DIRECT'",
                 UUID.class, PROVIDER_INSTANTPAY);
@@ -1303,4 +1341,3 @@ public class ProviderOnboardingService {
         return val == null ? "" : String.valueOf(val).trim();
     }
 }
-

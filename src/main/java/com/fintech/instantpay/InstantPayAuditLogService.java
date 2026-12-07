@@ -29,14 +29,17 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Append-only async audit logger for outbound InstantPay API calls and inbound InstantPay webhooks.
- * Client secrets, encrypted/raw Aadhaar, OTPs, and RD biometric PID blocks are strictly redacted.
+ * Append-only async audit logger for outbound InstantPay API calls and inbound
+ * InstantPay webhooks.
+ * Client secrets, encrypted/raw Aadhaar, OTPs, and RD biometric PID blocks are
+ * strictly redacted.
  */
 @Service
 public class InstantPayAuditLogService {
 
     private static final Logger log = LoggerFactory.getLogger(InstantPayAuditLogService.class);
-    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
+    };
 
     private static final Set<String> REDACTED_BODY_KEYS = Set.of(
             "aadhaar",
@@ -48,15 +51,13 @@ public class InstantPayAuditLogService {
             "hmac",
             "mc",
             "otp",
-            "clientsecret"
-    );
+            "clientsecret");
 
     private static final Set<String> MASKED_LAST4_KEYS = Set.of(
             "bankaccountno",
             "accountnumber",
             "beneficiaryaccount",
-            "pan"
-    );
+            "pan");
 
     public record OutboundSnapshot(
             String callId,
@@ -79,8 +80,8 @@ public class InstantPayAuditLogService {
             String rawResponseBody,
             String errorMessage,
             long latencyMs,
-            Instant occurredAt
-    ) {}
+            Instant occurredAt) {
+    }
 
     public record WebhookSnapshot(
             String callId,
@@ -100,8 +101,8 @@ public class InstantPayAuditLogService {
             String responseBody,
             String errorMessage,
             long latencyMs,
-            Instant occurredAt
-    ) {}
+            Instant occurredAt) {
+    }
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -142,7 +143,8 @@ public class InstantPayAuditLogService {
             Map<String, String> safeResHeaders = sanitizeHeaders(snap.rawResponseHeaders());
             String safeResBody = sanitizeBody(snap.rawResponseBody());
 
-            log.info("INSTANTPAY_OUTBOUND_REQUEST callId={} reqId={} flow={} method={} url={} userId={} outlet={} externalRef={} headers={} body={}",
+            log.info(
+                    "INSTANTPAY_OUTBOUND_REQUEST callId={} reqId={} flow={} method={} url={} userId={} outlet={} externalRef={} headers={} body={}",
                     snap.callId(),
                     nonBlank(snap.requestId(), "-"),
                     snap.flow(),
@@ -158,12 +160,14 @@ public class InstantPayAuditLogService {
                 log.error("INSTANTPAY_OUTBOUND_ERROR callId={} flow={} url={} latencyMs={} error={}",
                         snap.callId(), snap.flow(), snap.fullUrl(), snap.latencyMs(), snap.errorMessage());
             } else if ((snap.httpStatus() != null && snap.httpStatus() >= 400) || snap.upstreamFailed()) {
-                log.warn("INSTANTPAY_OUTBOUND_RESPONSE callId={} flow={} url={} outlet={} externalRef={} providerTxnId={} httpStatus={} code={} latencyMs={} body={}",
+                log.warn(
+                        "INSTANTPAY_OUTBOUND_RESPONSE callId={} flow={} url={} outlet={} externalRef={} providerTxnId={} httpStatus={} code={} latencyMs={} body={}",
                         snap.callId(), snap.flow(), snap.fullUrl(), nonBlank(snap.outletCode(), "-"),
                         nonBlank(snap.externalRef(), "-"), nonBlank(snap.providerTxnId(), "-"),
                         snap.httpStatus(), nonBlank(snap.providerCode(), "-"), snap.latencyMs(), safeResBody);
             } else {
-                log.info("INSTANTPAY_OUTBOUND_RESPONSE callId={} flow={} url={} outlet={} externalRef={} providerTxnId={} httpStatus={} code={} latencyMs={} body={}",
+                log.info(
+                        "INSTANTPAY_OUTBOUND_RESPONSE callId={} flow={} url={} outlet={} externalRef={} providerTxnId={} httpStatus={} code={} latencyMs={} body={}",
                         snap.callId(), snap.flow(), snap.fullUrl(), nonBlank(snap.outletCode(), "-"),
                         nonBlank(snap.externalRef(), "-"), nonBlank(snap.providerTxnId(), "-"),
                         snap.httpStatus(), nonBlank(snap.providerCode(), "-"), snap.latencyMs(), safeResBody);
@@ -204,7 +208,8 @@ public class InstantPayAuditLogService {
             String maskedPath = maskWebhookSecretPath(snap.endpointPath());
             String maskedUrl = maskWebhookSecretPath(snap.url());
 
-            log.info("INSTANTPAY_WEBHOOK callId={} flow={} method={} path={} externalRef={} ipayId={} httpStatus={} code={} latencyMs={}",
+            log.info(
+                    "INSTANTPAY_WEBHOOK callId={} flow={} method={} path={} externalRef={} ipayId={} httpStatus={} code={} latencyMs={}",
                     snap.callId(), snap.flow(), snap.httpMethod(), maskedPath,
                     nonBlank(snap.externalRef(), "-"), nonBlank(snap.providerTxnId(), "-"),
                     snap.httpStatus(), nonBlank(snap.providerCode(), "-"), snap.latencyMs());
@@ -331,9 +336,11 @@ public class InstantPayAuditLogService {
         for (Map.Entry<String, String> e : raw.entrySet()) {
             String k = e.getKey();
             String v = e.getValue() == null ? "" : e.getValue();
-            if (k == null) continue;
+            if (k == null)
+                continue;
             String lower = k.toLowerCase(Locale.ROOT);
-            if (lower.contains("secret") || lower.contains("authorization") || lower.contains("cookie") || lower.contains("token")) {
+            if (lower.contains("secret") || lower.contains("authorization") || lower.contains("cookie")
+                    || lower.contains("token")) {
                 safe.put(k, v.length() > 4 ? "****" + v.substring(v.length() - 4) : "[REDACTED]");
             } else {
                 safe.put(k, v);
@@ -357,7 +364,8 @@ public class InstantPayAuditLogService {
     }
 
     private void sanitizeJsonNode(JsonNode node) {
-        if (node == null) return;
+        if (node == null)
+            return;
         if (node.isObject()) {
             ObjectNode obj = (ObjectNode) node;
             Iterator<String> names = obj.fieldNames();
@@ -529,9 +537,11 @@ public class InstantPayAuditLogService {
     }
 
     private Map<String, Object> parseJsonMap(Object raw) {
-        if (raw == null) return Map.of();
+        if (raw == null)
+            return Map.of();
         String s = String.valueOf(raw).trim();
-        if (s.isEmpty() || "null".equals(s)) return Map.of();
+        if (s.isEmpty() || "null".equals(s))
+            return Map.of();
         try {
             return mapper.readValue(s, MAP_TYPE);
         } catch (Exception e) {
@@ -540,7 +550,8 @@ public class InstantPayAuditLogService {
     }
 
     private String toJsonString(Map<String, String> map) {
-        if (map == null || map.isEmpty()) return "{}";
+        if (map == null || map.isEmpty())
+            return "{}";
         try {
             return mapper.writeValueAsString(map);
         } catch (Exception e) {
@@ -549,7 +560,8 @@ public class InstantPayAuditLogService {
     }
 
     private static String clip(String val, int max) {
-        if (val == null) return null;
+        if (val == null)
+            return null;
         String t = val.trim();
         return t.length() <= max ? t : t.substring(0, max);
     }

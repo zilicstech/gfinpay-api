@@ -35,9 +35,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Provider-opaque merchant biometric activation & live status check service (Steps 2 & 3).
+ * Provider-opaque merchant biometric activation & live status check service
+ * (Steps 2 & 3).
  *
- * <p>Never exposes upstream vendor or pipe names (e.g. Emerald / InstantPay) to retailers.
+ * <p>
+ * Never exposes upstream vendor or pipe names (e.g. Emerald / InstantPay) to
+ * retailers.
  */
 @Service
 public class BiometricActivationService {
@@ -104,8 +107,10 @@ public class BiometricActivationService {
     }
 
     /**
-     * Step 3: Returns white-labeled cash & payout activation state for the logged-in retailer.
-     * When {@code refresh == true}, performs a throttled live sync against upstream outlet details
+     * Step 3: Returns white-labeled cash & payout activation state for the
+     * logged-in retailer.
+     * When {@code refresh == true}, performs a throttled live sync against upstream
+     * outlet details
      * if any enabled channel is still awaiting {@code FULL_KYC} or bank sync.
      */
     public Map<String, Object> getCashActivation(AuthPrincipal me, boolean refresh) {
@@ -134,7 +139,8 @@ public class BiometricActivationService {
         String aadhaarLast4 = str(kycRow.get("aadhaar_last4"));
 
         boolean emeraldEnabled = emeraldProps == null || emeraldProps.enabled();
-        boolean upiServiceEnabled = platformServices == null || platformServices.isEnabled(PlatformServiceGate.UPI_CASHOUT);
+        boolean upiServiceEnabled = platformServices == null
+                || platformServices.isEnabled(PlatformServiceGate.UPI_CASHOUT);
         boolean aepsServiceEnabled = platformServices == null || platformServices.isEnabled(PlatformServiceGate.AEPS);
         boolean dmtServiceEnabled = platformServices == null || platformServices.isEnabled(PlatformServiceGate.DMT);
 
@@ -187,24 +193,31 @@ public class BiometricActivationService {
             boolean isFull = "FULL_KYC".equalsIgnoreCase(kycStatus);
             boolean readyWithoutBiometric = !biometricNeeded && "NOT_REQUIRED".equalsIgnoreCase(kycStatus);
 
-            if (supportsUpi) upiTerminalProvisioned = true;
-            if (supportsAeps) aepsTerminalProvisioned = true;
-            if (supportsDmt) dmtTerminalProvisioned = true;
+            if (supportsUpi)
+                upiTerminalProvisioned = true;
+            if (supportsAeps)
+                aepsTerminalProvisioned = true;
+            if (supportsDmt)
+                dmtTerminalProvisioned = true;
 
             if (isFull) {
                 anyFullKyc = true;
-                if (supportsDmt) dmtActive = true;
+                if (supportsDmt)
+                    dmtActive = true;
             }
             if (isFull || readyWithoutBiometric) {
-                if (supportsUpi) upiCashoutActive = true;
-                if (isFull && supportsAeps) aepsActive = true;
+                if (supportsUpi)
+                    upiCashoutActive = true;
+                if (isFull && supportsAeps)
+                    aepsActive = true;
                 if (isFull && Boolean.TRUE.equals(row.get("supports_payout")) && "SYNCED".equalsIgnoreCase(bankSync)) {
                     payoutBankReady = true;
                 }
             }
             if (!isFull && supportsDmt) {
                 dmtPendingBiometric = true;
-                if (dmtPendingChannelKey == null) dmtPendingChannelKey = key;
+                if (dmtPendingChannelKey == null)
+                    dmtPendingChannelKey = key;
             }
             if (!isFull && !readyWithoutBiometric && biometricNeeded) {
                 anyPendingBiometric = true;
@@ -213,11 +226,13 @@ public class BiometricActivationService {
                 }
                 if (supportsUpi) {
                     upiPendingBiometric = true;
-                    if (upiPendingChannelKey == null) upiPendingChannelKey = key;
+                    if (upiPendingChannelKey == null)
+                        upiPendingChannelKey = key;
                 }
                 if (supportsAeps) {
                     aepsPendingBiometric = true;
-                    if (aepsPendingChannelKey == null) aepsPendingChannelKey = key;
+                    if (aepsPendingChannelKey == null)
+                        aepsPendingChannelKey = key;
                 }
             }
 
@@ -225,7 +240,8 @@ public class BiometricActivationService {
             boolean approvalPending = "APPROVAL_PENDING".equalsIgnoreCase(kycStatus);
             Map<String, Object> ch = new LinkedHashMap<>();
             ch.put("channelKey", key);
-            ch.put("terminalLabel", activations.size() == 1 ? "Merchant Banking Terminal" : "Banking Terminal #" + index);
+            ch.put("terminalLabel",
+                    activations.size() == 1 ? "Merchant Banking Terminal" : "Banking Terminal #" + index);
             ch.put("biometricVerified", channelReady);
             ch.put("status", channelReady ? "ACTIVE" : (approvalPending ? "APPROVAL_PENDING" : "BIOMETRIC_REQUIRED"));
             ch.put("biometricVerifiedAt", row.get("biometric_verified_at"));
@@ -265,7 +281,8 @@ public class BiometricActivationService {
         out.put("aadhaarLast4", aadhaarLast4);
         out.put("pendingChannelKey", defaultPendingChannelKey);
         out.put("upiPendingChannelKey", upiPendingChannelKey != null ? upiPendingChannelKey : defaultPendingChannelKey);
-        out.put("aepsPendingChannelKey", aepsPendingChannelKey != null ? aepsPendingChannelKey : defaultPendingChannelKey);
+        out.put("aepsPendingChannelKey",
+                aepsPendingChannelKey != null ? aepsPendingChannelKey : defaultPendingChannelKey);
         out.put("dmtPendingChannelKey", dmtPendingChannelKey != null ? dmtPendingChannelKey : defaultPendingChannelKey);
         out.put("rdEnv", rdEnv);
         out.put("allowPastedPid", allowPastedPid);
@@ -302,10 +319,12 @@ public class BiometricActivationService {
         String configJson = str(target.get("config_json"));
 
         UUID sessionId = UUID.randomUUID();
-        String externalRef = "EKYC" + System.currentTimeMillis() + sessionId.toString().substring(0, 4).toUpperCase(Locale.ROOT);
+        String externalRef = "EKYC" + System.currentTimeMillis()
+                + sessionId.toString().substring(0, 4).toUpperCase(Locale.ROOT);
 
         if ("INSTANTPAY".equalsIgnoreCase(providerCode)) {
-            return initiateInstantPayBiometric(userId, channelId, channelKey, outletCode, configJson, sessionId, externalRef);
+            return initiateInstantPayBiometric(userId, channelId, channelKey, outletCode, configJson, sessionId,
+                    externalRef);
         }
 
         if (!"EMERALD".equalsIgnoreCase(providerCode)) {
@@ -386,7 +405,8 @@ public class BiometricActivationService {
 
         Instant expiresAt = Instant.now().plus(Duration.ofMinutes(10));
 
-        // Step 2a: Outlet not yet registered with acquiring bank -> trigger 6-digit OTP verification first
+        // Step 2a: Outlet not yet registered with acquiring bank -> trigger 6-digit OTP
+        // verification first
         if ("NOTYETREGISTERED".equalsIgnoreCase(statusRes.actCode())) {
             InstantPayClient.OtpRegistrationResponse regRes;
             try (var ignored = EmeraldTraceContext.open(userId, "STEP2_OUTLET_OTP_SEND", externalRef)) {
@@ -452,7 +472,8 @@ public class BiometricActivationService {
             out.put("alreadyVerified", false);
             out.put("approvalPending", true);
             out.put("channelKey", channelKey);
-            out.put("message", "Your biometric verification is under bank review. Please check status again in 30 minutes.");
+            out.put("message",
+                    "Your biometric verification is under bank review. Please check status again in 30 minutes.");
             return out;
         }
 
@@ -558,7 +579,9 @@ public class BiometricActivationService {
         if ("NO-ACTION-REQUIRED".equalsIgnoreCase(bioStatus.action())) {
             String resolved = ProviderOnboardingService.resolveInstantPayKycState(bioStatus);
             if ("FULL_KYC".equals(resolved)) {
-                jdbc.update("UPDATE biometric_kyc_sessions SET status = 'SUCCESS', otp_verified_at = now(), submitted_at = now() WHERE id = ?", sessionId);
+                jdbc.update(
+                        "UPDATE biometric_kyc_sessions SET status = 'SUCCESS', otp_verified_at = now(), submitted_at = now() WHERE id = ?",
+                        sessionId);
                 jdbc.update("""
                         UPDATE provider_pipe_activations
                            SET kyc_status = 'FULL_KYC',
@@ -568,7 +591,8 @@ public class BiometricActivationService {
                                updated_at = now()
                          WHERE user_id = ? AND channel_id = ?
                         """, userId, channelId);
-                return Map.of("alreadyVerified", true, "channelKey", channelKey, "message", "Terminal verification completed!");
+                return Map.of("alreadyVerified", true, "channelKey", channelKey, "message",
+                        "Terminal verification completed!");
             }
         }
 
@@ -623,16 +647,18 @@ public class BiometricActivationService {
 
         Map<String, Object> session;
         try {
-            session = jdbc.queryForMap("""
-                    SELECT s.id, s.channel_id, s.external_ref, s.reference_key, s.status, s.expires_at,
-                           c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json, m.outlet_code
-                      FROM biometric_kyc_sessions s
-                      JOIN service_provider_channels c ON c.id = s.channel_id
-                      JOIN provider_pipe_activations a ON a.user_id = s.user_id AND a.channel_id = s.channel_id
-                      JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
-                     WHERE s.id = ? AND s.user_id = ?
-                     FOR UPDATE OF s
-                    """, sessionId, userId);
+            session = jdbc.queryForMap(
+                    """
+                            SELECT s.id, s.channel_id, s.external_ref, s.reference_key, s.status, s.expires_at,
+                                   c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json, m.outlet_code
+                              FROM biometric_kyc_sessions s
+                              JOIN service_provider_channels c ON c.id = s.channel_id
+                              JOIN provider_pipe_activations a ON a.user_id = s.user_id AND a.channel_id = s.channel_id
+                              JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
+                             WHERE s.id = ? AND s.user_id = ?
+                             FOR UPDATE OF s
+                            """,
+                    sessionId, userId);
         } catch (EmptyResultDataAccessException e) {
             throw ApiException.of(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND",
                     "Biometric verification session was not found. Please start again.");
@@ -705,12 +731,14 @@ public class BiometricActivationService {
                 throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "BIOMETRIC_KYC_FAILED", cleanReason);
             }
 
-            // Re-check biometricKycStatus to distinguish immediate FULL_KYC vs bank APPROVAL_PENDING
+            // Re-check biometricKycStatus to distinguish immediate FULL_KYC vs bank
+            // APPROVAL_PENDING
             String finalKycState = "FULL_KYC";
             try (var ignored = EmeraldTraceContext.open(userId, "STEP2_EKYC_VERIFY_POST_SUBMIT", externalRef)) {
                 String spkey = ChannelLimits.text(configJson, "spkey", instantPayProps.defaultSpkey());
                 String gw = ChannelLimits.text(configJson, "gw", instantPayProps.defaultGw());
-                InstantPayClient.BiometricStatusResponse postBio = instantPayClient.checkBiometricKycStatus(outletCode, spkey, gw);
+                InstantPayClient.BiometricStatusResponse postBio = instantPayClient.checkBiometricKycStatus(outletCode,
+                        spkey, gw);
                 if (postBio.success()) {
                     String resolved = ProviderOnboardingService.resolveInstantPayKycState(postBio);
                     if ("APPROVAL_PENDING".equals(resolved)) {
@@ -739,15 +767,17 @@ public class BiometricActivationService {
                     ipRes.statusCode(), ipRes.message(),
                     sessionId);
 
-            jdbc.update("""
-                    UPDATE provider_pipe_activations
-                       SET kyc_status = ?,
-                           biometric_verified_at = CASE WHEN ? THEN COALESCE(biometric_verified_at, now()) ELSE biometric_verified_at END,
-                           last_error = NULL,
-                           last_synced_at = now(),
-                           updated_at = now()
-                     WHERE user_id = ? AND channel_id = ?
-                    """, finalKycState, fullKycNow, userId, channelId);
+            jdbc.update(
+                    """
+                            UPDATE provider_pipe_activations
+                               SET kyc_status = ?,
+                                   biometric_verified_at = CASE WHEN ? THEN COALESCE(biometric_verified_at, now()) ELSE biometric_verified_at END,
+                                   last_error = NULL,
+                                   last_synced_at = now(),
+                                   updated_at = now()
+                             WHERE user_id = ? AND channel_id = ?
+                            """,
+                    finalKycState, fullKycNow, userId, channelId);
 
             log.info("MERCHANT_EKYC InstantPay submitted state={} user={} session={} rdsId={} qScore={}",
                     finalKycState, userId, sessionId, parsed.rdsId(), parsed.qScore());
@@ -876,26 +906,30 @@ public class BiometricActivationService {
         String key = channelKeyRaw == null ? "" : channelKeyRaw.trim();
         List<Map<String, Object>> rows;
         if (key.isEmpty() || "default".equalsIgnoreCase(key) || "primary".equalsIgnoreCase(key)) {
-            rows = jdbc.queryForList("""
-                    SELECT a.channel_id, c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json,
-                           m.outlet_code, a.kyc_status
-                      FROM provider_pipe_activations a
-                      JOIN service_provider_channels c ON c.id = a.channel_id
-                      JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
-                     WHERE a.user_id = ? AND a.enabled_for_retailer = TRUE AND c.active = TRUE
-                     ORDER BY (a.kyc_status <> 'FULL_KYC') DESC, c.priority_order ASC
-                     LIMIT 1
-                    """, userId);
+            rows = jdbc.queryForList(
+                    """
+                            SELECT a.channel_id, c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json,
+                                   m.outlet_code, a.kyc_status
+                              FROM provider_pipe_activations a
+                              JOIN service_provider_channels c ON c.id = a.channel_id
+                              JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
+                             WHERE a.user_id = ? AND a.enabled_for_retailer = TRUE AND c.active = TRUE
+                             ORDER BY (a.kyc_status <> 'FULL_KYC') DESC, c.priority_order ASC
+                             LIMIT 1
+                            """,
+                    userId);
         } else {
-            rows = jdbc.queryForList("""
-                    SELECT a.channel_id, c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json,
-                           m.outlet_code, a.kyc_status
-                      FROM provider_pipe_activations a
-                      JOIN service_provider_channels c ON c.id = a.channel_id
-                      JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
-                     WHERE a.user_id = ? AND c.channel_key = ? AND a.enabled_for_retailer = TRUE AND c.active = TRUE
-                     LIMIT 1
-                    """, userId, key);
+            rows = jdbc.queryForList(
+                    """
+                            SELECT a.channel_id, c.channel_key, c.provider_code, c.pipe_code, c.config_json::text AS config_json,
+                                   m.outlet_code, a.kyc_status
+                              FROM provider_pipe_activations a
+                              JOIN service_provider_channels c ON c.id = a.channel_id
+                              JOIN provider_merchant_accounts m ON m.id = a.merchant_account_id
+                             WHERE a.user_id = ? AND c.channel_key = ? AND a.enabled_for_retailer = TRUE AND c.active = TRUE
+                             LIMIT 1
+                            """,
+                    userId, key);
         }
         if (rows.isEmpty()) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "TERMINAL_NOT_PROVISIONED",
@@ -920,26 +954,30 @@ public class BiometricActivationService {
             UUID sigId = (UUID) sigRows.get(0).get("id");
             String sigLast4 = str(sigRows.get(0).get("aadhaar_last4"));
             String validSig = AadhaarValidator.validateAndNormalize(rawAadhaar, sigLast4);
-            jdbc.update("""
-                    UPDATE business_signatories
-                       SET aadhaar_enc = ?,
-                           aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
-                           updated_at = now()
-                     WHERE id = ? AND user_id = ?
-                    """, fieldCipher.encrypt(validSig), validSig.substring(8), sigId, userId);
+            jdbc.update(
+                    """
+                            UPDATE business_signatories
+                               SET aadhaar_enc = ?,
+                                   aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
+                                   updated_at = now()
+                             WHERE id = ? AND user_id = ?
+                            """,
+                    fieldCipher.encrypt(validSig), validSig.substring(8), sigId, userId);
             return;
         }
         String last4 = jdbc.queryForObject(
                 "SELECT COALESCE(aadhaar_last4, '') FROM agent_kyc_profiles WHERE user_id = ?",
                 String.class, userId);
         String valid = AadhaarValidator.validateAndNormalize(rawAadhaar, last4);
-        jdbc.update("""
-                UPDATE agent_kyc_profiles
-                   SET aadhaar_enc = ?,
-                       aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
-                       updated_at = now()
-                 WHERE user_id = ?
-                """, fieldCipher.encrypt(valid), valid.substring(8), userId);
+        jdbc.update(
+                """
+                        UPDATE agent_kyc_profiles
+                           SET aadhaar_enc = ?,
+                               aadhaar_last4 = CASE WHEN aadhaar_last4 IS NULL OR aadhaar_last4 = '' THEN ? ELSE aadhaar_last4 END,
+                               updated_at = now()
+                         WHERE user_id = ?
+                        """,
+                fieldCipher.encrypt(valid), valid.substring(8), userId);
     }
 
     private String requireStoredAadhaar(UUID userId) {
@@ -976,29 +1014,31 @@ public class BiometricActivationService {
     }
 
     private Map<String, Object> loadKycRow(UUID userId) {
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT COALESCE(p.business_verified, FALSE) AS business_verified,
-                       p.business_status,
-                       p.agreement_status,
-                       COALESCE(
-                           (SELECT s.aadhaar_last4 FROM business_signatories s
-                             WHERE s.user_id = p.user_id AND s.active = TRUE AND s.is_self = FALSE AND p.business_type = 'COMPANY'
-                             ORDER BY s.created_at DESC LIMIT 1),
-                           p.aadhaar_last4
-                       ) AS aadhaar_last4,
-                       (
-                           (p.aadhaar_enc IS NOT NULL AND p.aadhaar_enc <> '')
-                           OR EXISTS (
-                               SELECT 1 FROM business_signatories s
-                                WHERE s.user_id = p.user_id AND s.active = TRUE AND s.is_self = FALSE
-                                  AND p.business_type = 'COMPANY' AND s.aadhaar_enc IS NOT NULL AND s.aadhaar_enc <> ''
-                           )
-                       ) AS has_full_aadhaar,
-                       p.work_latitude,
-                       p.work_longitude
-                  FROM agent_kyc_profiles p
-                 WHERE p.user_id = ?
-                """, userId);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                """
+                        SELECT COALESCE(p.business_verified, FALSE) AS business_verified,
+                               p.business_status,
+                               p.agreement_status,
+                               COALESCE(
+                                   (SELECT s.aadhaar_last4 FROM business_signatories s
+                                     WHERE s.user_id = p.user_id AND s.active = TRUE AND s.is_self = FALSE AND p.business_type = 'COMPANY'
+                                     ORDER BY s.created_at DESC LIMIT 1),
+                                   p.aadhaar_last4
+                               ) AS aadhaar_last4,
+                               (
+                                   (p.aadhaar_enc IS NOT NULL AND p.aadhaar_enc <> '')
+                                   OR EXISTS (
+                                       SELECT 1 FROM business_signatories s
+                                        WHERE s.user_id = p.user_id AND s.active = TRUE AND s.is_self = FALSE
+                                          AND p.business_type = 'COMPANY' AND s.aadhaar_enc IS NOT NULL AND s.aadhaar_enc <> ''
+                                   )
+                               ) AS has_full_aadhaar,
+                               p.work_latitude,
+                               p.work_longitude
+                          FROM agent_kyc_profiles p
+                         WHERE p.user_id = ?
+                        """,
+                userId);
         if (rows.isEmpty()) {
             return Map.of();
         }
@@ -1029,12 +1069,14 @@ public class BiometricActivationService {
 
     private static void requirePartner(AuthPrincipal me) {
         if (me == null || (!"RETAILER".equals(me.userType()) && !"MASTER_DISTRIBUTOR".equals(me.userType()))) {
-            throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN", "Only a partner account can access terminal activation");
+            throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "Only a partner account can access terminal activation");
         }
     }
 
     private static Integer parseIntOrNull(String val) {
-        if (val == null || val.isBlank()) return null;
+        if (val == null || val.isBlank())
+            return null;
         try {
             return Integer.parseInt(val.trim());
         } catch (NumberFormatException e) {
@@ -1043,7 +1085,8 @@ public class BiometricActivationService {
     }
 
     private static String safeLog(String val) {
-        if (val == null) return "-";
+        if (val == null)
+            return "-";
         String clean = val.replaceAll("[\\r\\n\\t]", " ").trim();
         return clean.length() > 120 ? clean.substring(0, 120) : clean;
     }
@@ -1052,4 +1095,3 @@ public class BiometricActivationService {
         return val == null ? "" : String.valueOf(val).trim();
     }
 }
-

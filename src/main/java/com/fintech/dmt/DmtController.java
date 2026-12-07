@@ -33,15 +33,18 @@ public class DmtController {
 
     public record RegisterSenderRequest(
             @NotBlank @Pattern(regexp = "\\d{10}") String mobile,
-            @NotBlank String fullName) {}
+            @NotBlank String fullName) {
+    }
 
     public record RemitterRegisterRequest(
             @NotBlank String mobile,
-            @NotBlank String aadhaarNumber) {}
+            @NotBlank String aadhaarNumber) {
+    }
 
     public record RemitterVerifyOtpRequest(
             @NotNull UUID sessionId,
-            @NotBlank String otp) {}
+            @NotBlank String otp) {
+    }
 
     public record RemitterEkycRequest(
             String mobile,
@@ -50,30 +53,36 @@ public class DmtController {
             String captureType,
             String latitude,
             String longitude,
-            Boolean consent) {}
+            Boolean consent) {
+    }
 
     public record BeneOtpRequest(
             @NotBlank String name,
             @NotBlank String accountNumber,
             @NotBlank String ifsc,
             @NotBlank String bankId,
-            String beneficiaryMobile) {}
+            String beneficiaryMobile) {
+    }
 
-    public record AddBeneRequest(@NotNull UUID sessionId, @NotBlank String otp) {}
+    public record AddBeneRequest(@NotNull UUID sessionId, @NotBlank String otp) {
+    }
 
-    public record DeleteBeneVerifyRequest(@NotNull UUID sessionId, @NotBlank String otp) {}
+    public record DeleteBeneVerifyRequest(@NotNull UUID sessionId, @NotBlank String otp) {
+    }
 
     public record TxnOtpRequest(
             @NotNull UUID senderId,
             @NotNull UUID beneficiaryId,
             @NotNull @DecimalMin("1.00") BigDecimal amount,
-            @NotBlank @Pattern(regexp = "IMPS|NEFT") String transferMode) {}
+            @NotBlank @Pattern(regexp = "IMPS|NEFT") String transferMode) {
+    }
 
     public record ProcessRequest(
             @NotNull UUID sessionId,
             @NotBlank String otp,
             String latitude,
-            String longitude) {}
+            String longitude) {
+    }
 
     private final DmtService dmtService;
     private final DmtCasaService casa;
@@ -169,7 +178,8 @@ public class DmtController {
     public ApiResponse<Map<String, Object>> registerSender(
             @AuthenticationPrincipal AuthPrincipal me,
             @Valid @RequestBody RegisterSenderRequest req) {
-        return ApiResponse.ok(dmtService.registerSender(DmtService.digits(req.mobile()), req.fullName().trim(), me.userId()));
+        return ApiResponse
+                .ok(dmtService.registerSender(DmtService.digits(req.mobile()), req.fullName().trim(), me.userId()));
     }
 
     @PostMapping("/senders/{senderId}/beneficiaries/otp")
@@ -229,7 +239,8 @@ public class DmtController {
     public ApiResponse<Map<String, Object>> txnOtp(
             @AuthenticationPrincipal AuthPrincipal me,
             @Valid @RequestBody TxnOtpRequest req) {
-        return ApiResponse.ok(casa.sendTxnOtp(me, req.senderId(), req.beneficiaryId(), req.amount(), req.transferMode()));
+        return ApiResponse
+                .ok(casa.sendTxnOtp(me, req.senderId(), req.beneficiaryId(), req.amount(), req.transferMode()));
     }
 
     @PostMapping("/transactions")
@@ -244,7 +255,8 @@ public class DmtController {
                     "X-Agent-Id does not match the authenticated user");
         }
         String canonical = req.sessionId() + "|" + DmtService.digits(req.otp());
-        return ApiResponse.ok(casa.process(me, req.sessionId(), req.otp(), req.latitude(), req.longitude(), idempotencyKey, canonical));
+        return ApiResponse.ok(casa.process(me, req.sessionId(), req.otp(), req.latitude(), req.longitude(),
+                idempotencyKey, canonical));
     }
 
     @GetMapping("/transactions/{txnId}/status")

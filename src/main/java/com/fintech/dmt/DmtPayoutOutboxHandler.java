@@ -6,7 +6,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
- * Handles legacy/async {@code DMT_STATUS_CHECK} outbox events via {@link DmtCasaService}.
+ * Handles legacy/async {@code DMT_STATUS_CHECK} outbox events via
+ * {@link DmtCasaService}.
  */
 @Component
 public class DmtPayoutOutboxHandler implements OutboxEventHandler {

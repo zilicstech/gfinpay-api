@@ -22,9 +22,11 @@ public class LedgerService {
     }
 
     private final JdbcTemplate jdbc;
+    private final PlatformLedgerService platformLedger;
 
-    public LedgerService(JdbcTemplate jdbc) {
+    public LedgerService(JdbcTemplate jdbc, PlatformLedgerService platformLedger) {
         this.jdbc = jdbc;
+        this.platformLedger = platformLedger;
     }
 
     public UUID post(UUID transactionId, UUID walletId, String direction, BigDecimal amount, String narration) {
@@ -40,6 +42,9 @@ public class LedgerService {
                 """, entries.stream()
                 .map(e -> new Object[]{transactionId, group, e.walletId(), e.direction(), TextValues.money(e.amount()), e.narration()})
                 .toList());
+        if (platformLedger != null) {
+            platformLedger.mirror(transactionId, group, entries);
+        }
         return group;
     }
 }

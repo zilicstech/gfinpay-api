@@ -18,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Multi-provider channel router.
  * UPI cash-out and payout use the retailer's own priority (1, then 2, then 3).
- * AePS still uses the platform strategy. {@code ROUND_ROBIN} advances only after
- * {@link #noteSuccessfulSelection(String)}. A failed provider call does not try the
+ * AePS still uses the platform strategy. {@code ROUND_ROBIN} advances only
+ * after
+ * {@link #noteSuccessfulSelection(String)}. A failed provider call does not try
+ * the
  * next channel, because money or a QR may already exist.
  */
 @Service
@@ -44,8 +46,7 @@ public class ServiceProviderRouter {
             String bankSyncStatus,
             String configJson,
             String payeeVpa,
-            UUID syncedBankAccountId
-    ) {
+            UUID syncedBankAccountId) {
         public RoutedChannel(
                 UUID channelId,
                 String channelKey,
@@ -81,7 +82,8 @@ public class ServiceProviderRouter {
 
     /**
      * Selects the retailer's enabled channel for the service. UPI and payout use
-     * {@code retailer_priority}. Emerald still needs full KYC. A channel that does not
+     * {@code retailer_priority}. Emerald still needs full KYC. A channel that does
+     * not
      * require biometrics is eligible at {@code NOT_REQUIRED}.
      */
     @Transactional
@@ -105,11 +107,11 @@ public class ServiceProviderRouter {
         String kycPredicate = DMT.equals(svc)
                 ? " a.kyc_status = 'FULL_KYC' "
                 : """
-                    (
-                         a.kyc_status = 'FULL_KYC'
-                         OR (c.biometric_required = FALSE AND a.kyc_status = 'NOT_REQUIRED')
-                    )
-                  """;
+                          (
+                               a.kyc_status = 'FULL_KYC'
+                               OR (c.biometric_required = FALSE AND a.kyc_status = 'NOT_REQUIRED')
+                          )
+                        """;
 
         List<Map<String, Object>> candidates = jdbc.queryForList("""
                 SELECT c.id AS channel_id,
@@ -132,15 +134,16 @@ public class ServiceProviderRouter {
                    AND a.onboarding_status IN ('ONBOARDED', 'ACTIVE')
                    AND a.retailer_priority BETWEEN 1 AND 3
                    AND """ + kycPredicate + """
-                   AND c.active = TRUE
-                   AND m.status = 'ACTIVE'
-                   """ + emeraldFilter + """
-                   AND """ + " " + serviceColumn + " = TRUE " + """
+                AND c.active = TRUE
+                AND m.status = 'ACTIVE'
+                """ + emeraldFilter + """
+                AND """ + " " + serviceColumn + " = TRUE " + """
                  ORDER BY a.retailer_priority ASC, c.created_at ASC
                 """, userId);
 
         if (candidates.isEmpty()) {
-            // Determine why no channel is active so we give a clear provider-opaque actionable message
+            // Determine why no channel is active so we give a clear provider-opaque
+            // actionable message
             Integer pendingBiometric = jdbc.queryForObject("""
                     SELECT COUNT(*)::int
                       FROM provider_pipe_activations a
@@ -168,8 +171,12 @@ public class ServiceProviderRouter {
         return toRoutedChannel(choose(svc, candidates, strategy, counter));
     }
 
-    /** UPI, payout, and DMT always take the first row, which is the lowest retailer priority. */
-    static Map<String, Object> choose(String service, List<Map<String, Object>> orderedByPriority, String strategy, long counter) {
+    /**
+     * UPI, payout, and DMT always take the first row, which is the lowest retailer
+     * priority.
+     */
+    static Map<String, Object> choose(String service, List<Map<String, Object>> orderedByPriority, String strategy,
+            long counter) {
         boolean retailerOrder = UPI_CASHOUT.equals(service) || PAYOUT.equals(service) || DMT.equals(service);
         if (!retailerOrder && "ROUND_ROBIN".equals(strategy) && orderedByPriority.size() > 1) {
             return orderedByPriority.get((int) Math.floorMod(counter, orderedByPriority.size()));
@@ -223,16 +230,18 @@ public class ServiceProviderRouter {
 
     public Map<String, Object> listPlatformConfiguration() {
         String whereClause = isEmeraldEnabled() ? "" : " WHERE c.provider_code <> 'EMERALD' ";
-        List<Map<String, Object>> channels = jdbc.queryForList("""
-                SELECT c.id, c.channel_key, c.provider_code, c.pipe_code, c.display_label,
-                       c.supports_upi_cashout, c.supports_aeps, c.supports_payout, c.supports_dmt,
-                       c.biometric_required, c.active, c.priority_order, c.updated_at,
-                       (SELECT COUNT(*)::int FROM provider_pipe_activations a WHERE a.channel_id = c.id) AS onboarded_count,
-                       (SELECT COUNT(*)::int FROM provider_pipe_activations a WHERE a.channel_id = c.id AND a.kyc_status = 'FULL_KYC') AS full_kyc_count
-                  FROM service_provider_channels c
-                """ + whereClause + """
-                 ORDER BY c.priority_order ASC, c.created_at ASC
-                """);
+        List<Map<String, Object>> channels = jdbc.queryForList(
+                """
+                        SELECT c.id, c.channel_key, c.provider_code, c.pipe_code, c.display_label,
+                               c.supports_upi_cashout, c.supports_aeps, c.supports_payout, c.supports_dmt,
+                               c.biometric_required, c.active, c.priority_order, c.updated_at,
+                               (SELECT COUNT(*)::int FROM provider_pipe_activations a WHERE a.channel_id = c.id) AS onboarded_count,
+                               (SELECT COUNT(*)::int FROM provider_pipe_activations a WHERE a.channel_id = c.id AND a.kyc_status = 'FULL_KYC') AS full_kyc_count
+                          FROM service_provider_channels c
+                        """
+                        + whereClause + """
+                                 ORDER BY c.priority_order ASC, c.created_at ASC
+                                """);
         List<Map<String, Object>> policies = jdbc.queryForList("""
                 SELECT service_code, strategy, rr_counter, active, updated_at
                   FROM service_routing_policies
@@ -245,15 +254,18 @@ public class ServiceProviderRouter {
     }
 
     @Transactional
-    public Map<String, Object> updateChannel(UUID channelId, Boolean active, Integer priorityOrder, String displayLabel) {
+    public Map<String, Object> updateChannel(UUID channelId, Boolean active, Integer priorityOrder,
+            String displayLabel) {
         List<Map<String, Object>> existing = jdbc.queryForList(
-                "SELECT id, active, priority_order, display_label FROM service_provider_channels WHERE id = ?", channelId);
+                "SELECT id, active, priority_order, display_label FROM service_provider_channels WHERE id = ?",
+                channelId);
         if (existing.isEmpty()) {
             throw ApiException.of(HttpStatus.NOT_FOUND, "CHANNEL_NOT_FOUND", "Provider channel not found");
         }
         Map<String, Object> cur = existing.get(0);
         boolean nextActive = active != null ? active : Boolean.TRUE.equals(cur.get("active"));
-        int nextPriority = priorityOrder != null ? Math.max(1, priorityOrder) : ((Number) cur.get("priority_order")).intValue();
+        int nextPriority = priorityOrder != null ? Math.max(1, priorityOrder)
+                : ((Number) cur.get("priority_order")).intValue();
         String nextLabel = (displayLabel != null && !displayLabel.isBlank())
                 ? displayLabel.trim()
                 : String.valueOf(cur.get("display_label"));
@@ -331,4 +343,3 @@ public class ServiceProviderRouter {
         return val == null ? "" : String.valueOf(val).trim();
     }
 }
-

@@ -586,7 +586,8 @@ class InstantPayAepsFlowTest {
         // 1. Admin Settings: verify renamed labels + independent UPI Cashpoint vs AePS toggles + AEPS -> CASHOUT_AEPS commission
         setAuth(superAdmin);
         Map<String, Object> savedComm = adminPlatformService.saveCommission(
-                "AEPS", "PERCENT", new BigDecimal("0.40"), new BigDecimal("0.10"), BigDecimal.ZERO, null);
+                "AEPS", "BANK", "PERCENT", new BigDecimal("0.50"), BigDecimal.ZERO,
+                new BigDecimal("80.00"), new BigDecimal("20.00"), BigDecimal.ZERO, BigDecimal.ZERO, null);
         assertEquals("CASHOUT_AEPS", savedComm.get("txnType"));
 
         // Disable UPI_CASHOUT ("UPI Cashpoint") -> AePS remains enabled & active!

@@ -151,17 +151,16 @@ public class AdminEarningsService {
         BigDecimal all = BigDecimal.ZERO;
         BigDecimal retailer = BigDecimal.ZERO;
         BigDecimal distributor = BigDecimal.ZERO;
-        BigDecimal platform = BigDecimal.ZERO;
         for (Map<String, Object> row : totalsRows) {
             BigDecimal amt = (BigDecimal) row.get("amount");
             all = all.add(amt);
             switch (String.valueOf(row.get("role_in_split"))) {
                 case "RETAILER" -> retailer = amt;
                 case "DISTRIBUTOR" -> distributor = amt;
-                case "PLATFORM" -> platform = amt;
                 default -> { }
             }
         }
+        BigDecimal platform = platformResult(from, to, retailerId, distributorId, hubId);
 
         String rowSql = """
                 SELECT e.id, e.created_at, e.amount, e.role_in_split,
@@ -190,6 +189,32 @@ public class AdminEarningsService {
         out.put("rows", rows);
         out.put("truncated", truncated);
         return out;
+    }
+
+    private BigDecimal platformResult(LocalDate from, LocalDate to, UUID retailerId, UUID distributorId, UUID hubId) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COALESCE(SUM(CASE WHEN direction = 'CREDIT' THEN amount ELSE -amount END), 0)
+                  FROM platform_ledger pl
+                 WHERE pl.entry_date BETWEEN ? AND ?
+                """);
+        List<Object> args = new ArrayList<>();
+        args.add(Date.valueOf(from));
+        args.add(Date.valueOf(to));
+        access.appendHubFilter(sql, args, "pl.hub_id");
+        if (retailerId != null) {
+            sql.append(" AND pl.retailer_user_id = ? ");
+            args.add(retailerId);
+        }
+        if (distributorId != null) {
+            sql.append(" AND pl.distributor_user_id = ? ");
+            args.add(distributorId);
+        }
+        if (hubId != null) {
+            sql.append(" AND pl.hub_id = ? ");
+            args.add(hubId);
+        }
+        BigDecimal net = jdbc.queryForObject(sql.toString(), BigDecimal.class, args.toArray());
+        return net == null ? BigDecimal.ZERO : net;
     }
 
     private void requirePlatformStaff() {

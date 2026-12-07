@@ -680,7 +680,7 @@ class InstantPayDmtFlowTest {
         assertEquals(Boolean.FALSE, fullKycAct.get("dmtBiometricRequired"));
 
         // =====================================================================
-        // 2. DMT Bank Sync (raw "" string body) + Preserving Admin active=FALSE
+        // 2. DMT banks are read live from InstantPay, not from a stored PaySprint list
         // =====================================================================
         setAuth(superAdmin);
         Map<String, Object> syncRes1 = dmtBankListService.syncFromAdmin(superAdmin.userId());
@@ -688,39 +688,30 @@ class InstantPayDmtFlowTest {
         assertEquals("\"\"", capturedRawBodies.get("/fi/remit/out/domestic/v2/banks"));
         assertEquals("782991", capturedHeaders.get("/fi/remit/out/domestic/v2/banks").get("x-ipay-outlet-id"));
 
-        UUID hdfcRowId = jdbc.queryForObject("SELECT id FROM dmt_bank_list WHERE bank_id = '109012'", UUID.class);
-        dmtBankListService.setActive(hdfcRowId, false);
-        dmtBankListService.syncFromAdmin(superAdmin.userId());
-        Boolean hdfcActiveAfterResync = jdbc.queryForObject(
-                "SELECT active FROM dmt_bank_list WHERE bank_id = '109012'", Boolean.class);
-        Boolean sbiActiveAfterResync = jdbc.queryForObject(
-                "SELECT active FROM dmt_bank_list WHERE bank_id = '109005'", Boolean.class);
-        assertFalse(hdfcActiveAfterResync, "Admin active=FALSE override must be preserved across InstantPay syncs");
-        assertTrue(sbiActiveAfterResync);
-
         // =====================================================================
         // 3. Property Default Surcharge vs Admin Custom DMT Surcharge & Rewards
         // =====================================================================
         Map<String, Object> defaultComm = adminPlatformService.commission("DMT");
-        assertEquals("PERCENT", defaultComm.get("surchargeMode"));
-        assertEquals(0, new BigDecimal("1.00").compareTo((BigDecimal) defaultComm.get("surchargeValue")));
-        assertEquals(0, new BigDecimal("10.00").compareTo((BigDecimal) defaultComm.get("surchargeMin")));
-        assertEquals(Boolean.FALSE, defaultComm.get("surchargeCustomized"));
+        assertEquals("BANK", defaultComm.get("source"));
+        assertEquals("FIXED", defaultComm.get("mode"));
+        assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) defaultComm.get("value")));
 
+        // 1.20% collected from the customer, minimum ₹12. Retailer keeps 0.40/1.20 of it.
         Map<String, Object> savedComm = adminPlatformService.saveCommission(
                 "DMT",
-                "PERCENT",
-                new BigDecimal("0.40"),
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                null,
+                "CUSTOMER",
                 "PERCENT",
                 new BigDecimal("1.20"),
-                new BigDecimal("12.00"));
-        assertEquals("PERCENT", savedComm.get("surchargeMode"));
-        assertEquals(0, new BigDecimal("1.20").compareTo((BigDecimal) savedComm.get("surchargeValue")));
-        assertEquals(0, new BigDecimal("12.00").compareTo((BigDecimal) savedComm.get("surchargeMin")));
-        assertEquals(Boolean.TRUE, savedComm.get("surchargeCustomized"));
+                new BigDecimal("12.00"),
+                new BigDecimal("33.33"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new BigDecimal("66.67"),
+                null);
+        assertEquals("CUSTOMER", savedComm.get("source"));
+        assertEquals("PERCENT", savedComm.get("mode"));
+        assertEquals(0, new BigDecimal("1.20").compareTo((BigDecimal) savedComm.get("value")));
+        assertEquals(0, new BigDecimal("12.00").compareTo((BigDecimal) savedComm.get("customerChargeMin")));
 
         // =====================================================================
         // 4. One-Time Remitter Onboarding (RNF -> Register -> OTP -> eKYC -> TXN)
@@ -924,7 +915,7 @@ class InstantPayDmtFlowTest {
                 "SELECT available_balance FROM wallets WHERE user_id = ? AND wallet_kind = 'REWARDS'",
                 BigDecimal.class, userId);
         assertEquals(0, BigDecimal.ZERO.compareTo(holdAfterResolve));
-        assertEquals(0, new BigDecimal("10.00").compareTo(rewardsAfter500)); // ₹8.00 + 0.40% of ₹500 (₹2.00)
+        assertEquals(0, new BigDecimal("12.00").compareTo(rewardsAfter500)); // ₹8.00 + 33.33% of the ₹12 minimum
 
         // Reconfirm Status on settled SUCCESS transfer (Admin force=true bypasses 4h repeat throttle)
         setAuth(superAdmin);
@@ -949,7 +940,7 @@ class InstantPayDmtFlowTest {
         assertEquals(0, new BigDecimal("12976.00").compareTo(availAfterReturn),
                 "Post-settlement bank return must credit ₹512.00 back to MAIN wallet");
         assertEquals(0, new BigDecimal("8.00").compareTo(rewardsAfterReturn),
-                "Post-settlement bank return must reverse the ₹2.00 REWARDS commission");
+                "Post-settlement bank return must reverse the ₹4.00 REWARDS commission");
 
         // TUP -> FAILED via background reconciliation job
         setAuth(retailer);

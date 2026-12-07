@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fintech.emerald.EmeraldMessageSanitizer;
 import com.fintech.emerald.EmeraldTraceContext;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.platform.PlatformServiceGate;
@@ -67,7 +68,13 @@ public class PayoutService {
     private final ShortTransactions shortTx;
     private final IdempotencyService idempotency;
     private final OutboxWriter outbox;
+    private PlatformLedgerService platformLedger;
     private final int minCashoutTxns;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
     private final BigDecimal minAmount;
     private final BigDecimal maxAmount;
 
@@ -437,6 +444,7 @@ public class PayoutService {
             if (transactionService.transition(txnId, "SUCCESS", utr, null)) {
                 walletService.lockByWalletId(hold.walletId());
                 walletService.adjustCache(hold.walletId(), BigDecimal.ZERO, hold.totalDebit().negate());
+                bank(txnId, "PRINCIPAL", "DEBIT", hold.amount(), "Payout principal paid to bank");
             }
             jdbc.update("""
                     UPDATE payout_transfers
@@ -623,6 +631,7 @@ public class PayoutService {
                 if (transactionService.transition(txnId, "SUCCESS", resolvedUtr, null)) {
                     walletService.lockByWalletId(walletId);
                     walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
+                    bank(txnId, "PRINCIPAL", "DEBIT", amount, "Payout principal paid to bank");
                 }
                 jdbc.update("""
                         UPDATE payout_transfers
@@ -667,7 +676,9 @@ public class PayoutService {
                 // Hold was already captured on SUCCESS; credit back to available_balance directly
                 if (transactionService.transition(txnId, "REVERSED", blankToNull(utrRaw), cleanReason)) {
                     WalletService.WalletInfo w = walletService.lockByWalletId(walletId);
-                    ledgerService.post(txnId, w.walletId(), "CREDIT", total, "Settlement payout bank return refund");
+                    UUID group = ledgerService.post(txnId, w.walletId(), "CREDIT", total,
+                            "Settlement payout bank return refund");
+                    bank(txnId, group, "REVERSAL", "CREDIT", amount, "Payout principal returned by bank");
                     walletService.adjustCache(walletId, total, BigDecimal.ZERO);
                 }
             } else {
@@ -912,6 +923,17 @@ public class PayoutService {
 
     private static String str(Object val) {
         return val == null ? "" : String.valueOf(val).trim();
+    }
+
+    private void bank(UUID txnId, String kind, String direction, BigDecimal amount, String narration) {
+        bank(txnId, null, kind, direction, amount, narration);
+    }
+
+    private void bank(UUID txnId, UUID group, String kind, String direction, BigDecimal amount, String narration) {
+        if (platformLedger == null) {
+            return;
+        }
+        platformLedger.postBank(txnId, group, kind, direction, amount, narration);
     }
 }
 

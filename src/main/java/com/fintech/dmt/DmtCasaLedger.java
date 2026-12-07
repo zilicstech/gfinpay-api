@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fintech.commission.CommissionEngine;
 import com.fintech.emerald.EmeraldMessageSanitizer;
 import com.fintech.ledger.LedgerService;
+import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.platform.crypto.FieldCipher;
@@ -28,10 +29,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Atomic wallet &amp; ledger state transitions for Domestic Money Transfer (DMT).
+ * Atomic wallet &amp; ledger state transitions for Domestic Money Transfer
+ * (DMT).
  *
- * <p>External provider HTTP calls execute strictly outside these short transactions
- * via {@link com.fintech.platform.tx.ShortTransactions} so wallet locks are never held across network I/O.
+ * <p>
+ * External provider HTTP calls execute strictly outside these short
+ * transactions
+ * via {@link com.fintech.platform.tx.ShortTransactions} so wallet locks are
+ * never held across network I/O.
  */
 @Service
 public class DmtCasaLedger {
@@ -39,7 +44,8 @@ public class DmtCasaLedger {
     private static final Logger log = LoggerFactory.getLogger(DmtCasaLedger.class);
     private static final int MAX_OTP_ATTEMPTS = 3;
 
-    public record Quote(BigDecimal fee, BigDecimal total, BigDecimal available) {}
+    public record Quote(BigDecimal fee, BigDecimal total, BigDecimal available) {
+    }
 
     public record HeldTransfer(
             boolean replay,
@@ -59,10 +65,11 @@ public class DmtCasaLedger {
             BigDecimal fee,
             BigDecimal total,
             String referenceKey,
-            int attemptCount
-    ) {}
+            int attemptCount) {
+    }
 
-    public record AppliedTransfer(Map<String, Object> view, String errorCode, String declineReason) {}
+    public record AppliedTransfer(Map<String, Object> view, String errorCode, String declineReason) {
+    }
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -72,6 +79,12 @@ public class DmtCasaLedger {
     private final TransactionService transactionService;
     private final LedgerService ledgerService;
     private final FieldCipher fieldCipher;
+    private PlatformLedgerService platformLedger;
+
+    @Autowired
+    public void setPlatformLedger(PlatformLedgerService platformLedger) {
+        this.platformLedger = platformLedger;
+    }
 
     public DmtCasaLedger(
             JdbcTemplate jdbc,
@@ -81,7 +94,8 @@ public class DmtCasaLedger {
             WalletService walletService,
             TransactionService transactionService,
             LedgerService ledgerService) {
-        this(jdbc, mapper, idempotencyService, commissionEngine, walletService, transactionService, ledgerService, null);
+        this(jdbc, mapper, idempotencyService, commissionEngine, walletService, transactionService, ledgerService,
+                null);
     }
 
     @Autowired
@@ -141,7 +155,8 @@ public class DmtCasaLedger {
                 throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "DMT_TRANSFER_DECLINED", claim.responseBody());
             }
             try {
-                Map<String, Object> stored = mapper.readValue(claim.responseBody(), new TypeReference<>() {});
+                Map<String, Object> stored = mapper.readValue(claim.responseBody(), new TypeReference<>() {
+                });
                 return new HeldTransfer(true, stored, null, null, null, null, null, null,
                         null, null, null, null, null, null, null, null, null, 0);
             } catch (Exception e) {
@@ -207,7 +222,8 @@ public class DmtCasaLedger {
         int nextAttempt = session.get("attempt_count") instanceof Number n ? n.intValue() + 1 : 1;
 
         UUID txnId = transactionService.create(
-                "DMT", agentId, wallet.walletId(), amount, fee, senderId, beneficiaryId, channel.providerCode(), claim.keyId());
+                "DMT", agentId, wallet.walletId(), amount, fee, senderId, beneficiaryId, channel.providerCode(),
+                claim.keyId());
         transactionService.transition(txnId, "HOLD", externalRef, null);
         writeCustomerRef(txnId, Map.of(
                 "remitterMobile", remitterMobile,
@@ -297,6 +313,7 @@ public class DmtCasaLedger {
                 if (transactionService.transition(txnId, "SUCCESS", finalRef, null)) {
                     walletService.lockByWalletId(walletId);
                     walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
+                    bank("PRINCIPAL", "DEBIT", amount, txnId, "DMT principal paid to bank");
                     commissionEngine.creditRewards(txnId, agentId, "DMT", amount);
                 }
                 jdbc.update("""
@@ -323,7 +340,8 @@ public class DmtCasaLedger {
                 String cleanMsg = clip(EmeraldMessageSanitizer.sanitize(
                         res.message(),
                         "Transfer is awaiting destination bank confirmation. Use Check Status to reconfirm."));
-                transactionService.transition(txnId, "PENDING", providerTxnId != null ? providerTxnId : hold.externalRef(), cleanMsg);
+                transactionService.transition(txnId, "PENDING",
+                        providerTxnId != null ? providerTxnId : hold.externalRef(), cleanMsg);
                 jdbc.update("""
                         UPDATE dmt_transfers
                            SET status = 'PENDING',
@@ -378,12 +396,18 @@ public class DmtCasaLedger {
     }
 
     /**
-     * Applies a webhook-free {@code POST /reports/txnStatus} check/reconfirmation result:
+     * Applies a webhook-free {@code POST /reports/txnStatus} check/reconfirmation
+     * result:
      * <ul>
-     *   <li>{@code HOLD}/{@code PENDING} -> {@code SUCCESS}: captures hold, stamps UTR + {@code reconfirmed_at}, credits rewards</li>
-     *   <li>{@code HOLD}/{@code PENDING} -> {@code FAILED}: releases hold &amp; credits {@code MAIN} wallet</li>
-     *   <li>{@code SUCCESS} -> {@code SUCCESS}: stamps {@code reconfirmed_at} &amp; updates UTR</li>
-     *   <li>{@code SUCCESS} -> {@code FAILED} (post-settlement bank return): transitions to {@code REVERSED}, credits {@code MAIN} wallet, and reverses {@code REWARDS} commissions idempotently</li>
+     * <li>{@code HOLD}/{@code PENDING} -> {@code SUCCESS}: captures hold, stamps
+     * UTR + {@code reconfirmed_at}, credits rewards</li>
+     * <li>{@code HOLD}/{@code PENDING} -> {@code FAILED}: releases hold &amp;
+     * credits {@code MAIN} wallet</li>
+     * <li>{@code SUCCESS} -> {@code SUCCESS}: stamps {@code reconfirmed_at} &amp;
+     * updates UTR</li>
+     * <li>{@code SUCCESS} -> {@code FAILED} (post-settlement bank return):
+     * transitions to {@code REVERSED}, credits {@code MAIN} wallet, and reverses
+     * {@code REWARDS} commissions idempotently</li>
      * </ul>
      */
     @Transactional
@@ -426,6 +450,7 @@ public class DmtCasaLedger {
                 if (transactionService.transition(txnId, "SUCCESS", finalRef, null)) {
                     walletService.lockByWalletId(walletId);
                     walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
+                    bank("PRINCIPAL", "DEBIT", amount, txnId, "DMT principal paid to bank");
                     commissionEngine.creditRewards(txnId, agentId, "DMT", amount);
                     decrementCachedSenderLimits(senderId, amount);
                 }
@@ -464,7 +489,8 @@ public class DmtCasaLedger {
         } else if ("SUCCESS".equalsIgnoreCase(current)) {
             if (upstream.outcome() == ProviderModels.Outcome.SUCCESS) {
                 if (utr != null) {
-                    jdbc.update("UPDATE transactions SET partner_ref = COALESCE(?, partner_ref), updated_at = now() WHERE id = ?",
+                    jdbc.update(
+                            "UPDATE transactions SET partner_ref = COALESCE(?, partner_ref), updated_at = now() WHERE id = ?",
                             utr, txnId);
                 }
                 jdbc.update("""
@@ -484,7 +510,8 @@ public class DmtCasaLedger {
                         upstream.message(), "Transfer returned by destination bank — refunded to wallet."));
                 if (transactionService.transition(txnId, "REVERSED", utr != null ? utr : ackno, cleanReason)) {
                     WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
-                    ledgerService.post(txnId, wallet.walletId(), "CREDIT", total, "DMT bank return refund");
+                    UUID group = ledgerService.post(txnId, wallet.walletId(), "CREDIT", total, "DMT bank return refund");
+                    bank("REVERSAL", "CREDIT", amount, txnId, group, "DMT principal returned by bank");
                     walletService.adjustCache(wallet.walletId(), total, BigDecimal.ZERO);
                     commissionEngine.reverseRewards(txnId, "DMT commission reversal (bank return)");
                 }
@@ -541,6 +568,7 @@ public class DmtCasaLedger {
             if (transactionService.transition(txnId, "SUCCESS", cleanRef, null)) {
                 walletService.lockByWalletId(walletId);
                 walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
+                bank("PRINCIPAL", "DEBIT", amount, txnId, "DMT principal paid to bank");
                 commissionEngine.creditRewards(txnId, agentId, "DMT", amount);
                 decrementCachedSenderLimits(senderId, amount);
             }
@@ -563,7 +591,11 @@ public class DmtCasaLedger {
             boolean wasSettled = "SUCCESS".equals(current);
             if (transactionService.transition(txnId, "REVERSED", cleanRef, cleanReason)) {
                 WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
-                ledgerService.post(txnId, wallet.walletId(), "CREDIT", total, "DMT admin reversal: " + cleanReason);
+                UUID group = ledgerService.post(txnId, wallet.walletId(), "CREDIT", total,
+                        "DMT admin reversal: " + cleanReason);
+                if (wasSettled) {
+                    bank("REVERSAL", "CREDIT", amount, txnId, group, "DMT principal returned by bank");
+                }
                 walletService.adjustCache(wallet.walletId(), total, wasSettled ? BigDecimal.ZERO : total.negate());
                 if (wasSettled) {
                     commissionEngine.reverseRewards(txnId, "DMT admin reversal");
@@ -712,7 +744,8 @@ public class DmtCasaLedger {
     }
 
     private void completeIdempotency(UUID keyId, int code, Map<String, Object> body) {
-        if (keyId == null) return;
+        if (keyId == null)
+            return;
         try {
             idempotencyService.complete(keyId, code, mapper.writeValueAsString(body));
         } catch (Exception e) {
@@ -721,7 +754,8 @@ public class DmtCasaLedger {
     }
 
     private void completeIdempotencyText(UUID keyId, int code, String message) {
-        if (keyId == null) return;
+        if (keyId == null)
+            return;
         try {
             String json = mapper.writeValueAsString(Map.of("message", message == null ? "" : message));
             idempotencyService.complete(keyId, code, json);
@@ -753,5 +787,16 @@ public class DmtCasaLedger {
 
     private static String str(Object val) {
         return val == null ? "" : String.valueOf(val).trim();
+    }
+
+    private void bank(String kind, String direction, BigDecimal amount, UUID txnId, String narration) {
+        bank(kind, direction, amount, txnId, null, narration);
+    }
+
+    private void bank(String kind, String direction, BigDecimal amount, UUID txnId, UUID group, String narration) {
+        if (platformLedger == null) {
+            return;
+        }
+        platformLedger.postBank(txnId, group, kind, direction, amount, narration);
     }
 }
