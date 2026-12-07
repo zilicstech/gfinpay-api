@@ -208,7 +208,7 @@ public class LiveSurepassClient implements SurepassClient {
         String dob = str(data.get("dob"));
         String gender = str(data.get("gender"));
         String clientId = str(data.get("client_id"));
-        boolean valid = !"INVALID".equalsIgnoreCase(status) && !fullName.isBlank();
+        boolean valid = !"INVALID".equalsIgnoreCase(status);
         return new PanRecord(pan, fullName, status, valid, seeded, maskedAadhaar, dob, gender, clientId);
     }
 

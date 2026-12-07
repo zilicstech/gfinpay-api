@@ -150,7 +150,9 @@ public class SignatoryKycService {
                 """, sessionHash, Timestamp.from(sessionExpiresAt), signatoryId);
 
         if (journeyId != null) {
-            journeyTracker.mergeIdentity(journeyId, Map.of("phoneVerified", true));
+            journeyTracker.mergeIdentity(journeyId, Map.of(
+                    "phoneVerified", true,
+                    "declaredName", String.valueOf(row.get("director_name")).trim()));
             journeyTracker.record(
                     journeyId, null, JourneyTracker.PHONE_VERIFIED, "SUCCESS",
                     Map.of("maskedMobile", OtpService.maskMobile(mobile)),

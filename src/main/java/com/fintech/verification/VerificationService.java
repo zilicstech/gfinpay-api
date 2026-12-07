@@ -6,6 +6,7 @@ import com.fintech.agreement.AgreementService;
 import com.fintech.identity.AdminAccess;
 import com.fintech.kyc.surepass.SurepassClient;
 import com.fintech.onboarding.JourneyTracker;
+import com.fintech.onboarding.PartnerProgressService;
 import com.fintech.platform.crypto.FieldCipher;
 import com.fintech.platform.security.AuthPrincipal;
 import com.fintech.platform.web.ApiException;
@@ -54,6 +55,12 @@ public class VerificationService {
     private final FaceReviewService faceReview;
     private final BusinessRegistrationService businessRegistration;
     private final FieldCipher fieldCipher;
+    private PartnerProgressService partnerProgress;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPartnerProgress(PartnerProgressService partnerProgress) {
+        this.partnerProgress = partnerProgress;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public VerificationService(JdbcTemplate jdbc, ObjectMapper mapper, SurepassClient surepass,
@@ -788,7 +795,17 @@ public class VerificationService {
         out.put("personal", personalMap);
         out.put("business", businessDetailsMap);
         out.put("agreement", jsonMap(profile.get("agreement_details")));
-        out.put("digilockerSummary", digilockerDocuments.summarizeForUser(userId));
+        Map<String, Object> digilockerSummary = digilockerDocuments.summarizeForUser(userId);
+        out.put("digilockerSummary", digilockerSummary);
+        if (partnerProgress != null) {
+            Object total = digilockerSummary.get("totalCount");
+            boolean docsKnown = total instanceof Number n && n.intValue() > 0;
+            out.put("progress", partnerProgress.forUser(
+                    userId,
+                    docsKnown ? Boolean.TRUE.equals(digilockerSummary.get("aadhaarPdfStored")) : null,
+                    docsKnown ? Boolean.TRUE.equals(digilockerSummary.get("aadhaarPhotoStored")) : null,
+                    docsKnown ? Boolean.TRUE.equals(digilockerSummary.get("panPdfStored")) : null));
+        }
         if (includeAdminVault) {
             out.put("digilockerDocuments", digilockerDocuments.listDocumentsForUser(userId));
             out.put("signatoryDocuments", signatoryDocs);

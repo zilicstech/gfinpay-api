@@ -29,6 +29,9 @@ public class UserEntity {
     @Column(name = "full_name", nullable = false, columnDefinition = "text")
     private String fullName;
 
+    @Column(name = "name_source", columnDefinition = "text")
+    private String nameSource;
+
     @Column(nullable = false, unique = true, length = 15)
     private String mobile;
 

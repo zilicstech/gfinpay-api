@@ -112,7 +112,9 @@ public class ReverifyService {
             throw e;
         }
 
-        journeyTracker.mergeIdentity(journeyId, Map.of("phoneVerified", true));
+        journeyTracker.mergeIdentity(journeyId, Map.of(
+                "phoneVerified", true,
+                "declaredName", String.valueOf(user.get("full_name")).trim()));
         journeyTracker.record(
                 journeyId, me.userId(), JourneyTracker.PHONE_VERIFIED, "SUCCESS",
                 Map.of("maskedMobile", OtpService.maskMobile(mobile)),
@@ -226,7 +228,18 @@ public class ReverifyService {
                     """, pinHash, me.userId());
         }
 
-        String verifiedName = String.valueOf(identity.getOrDefault("aadhaarName", me.name()));
+        IdName.Resolved official = IdName.resolve(
+                String.valueOf(identity.getOrDefault("panName", "")),
+                String.valueOf(identity.getOrDefault("aadhaarName", "")),
+                me.name());
+        String verifiedName = official.name().isBlank() ? me.name() : official.name();
+        if (official.source() != null) {
+            jdbc.update("""
+                    UPDATE users
+                       SET full_name = ?, name_source = ?, updated_at = now()
+                     WHERE id = ?
+                    """, verifiedName, official.source(), me.userId());
+        }
         String city = String.valueOf(identity.getOrDefault("city", ""));
         String state = String.valueOf(identity.getOrDefault("state", ""));
         String pincode = String.valueOf(identity.getOrDefault("pincode", ""));
@@ -238,6 +251,7 @@ public class ReverifyService {
 
         Map<String, Object> identityDetails = new LinkedHashMap<>();
         identityDetails.put("fullName", verifiedName);
+        identityDetails.put("nameSource", official.source() == null ? "" : official.source());
         identityDetails.put("dob", identity.getOrDefault("dob", ""));
         identityDetails.put("gender", identity.getOrDefault("gender", ""));
         identityDetails.put("permanentAddress", permanentAddress);
@@ -250,9 +264,10 @@ public class ReverifyService {
         identityDetails.put("digilockerRef", identity.getOrDefault("digilockerRef", ""));
         identityDetails.put("aadhaarLinked", identity.getOrDefault("aadhaarLinked", aadhaarPanLinked));
         identityDetails.put("aadhaarPanLinked", aadhaarPanLinked);
+        identityDetails.put("declaredName", identity.getOrDefault("declaredName", me.name()));
+        identityDetails.put("aadhaarName", identity.getOrDefault("aadhaarName", verifiedName));
         identityDetails.put("panLast4", identity.getOrDefault("panLast4", ""));
         identityDetails.put("panName", identity.getOrDefault("panName", ""));
-        identityDetails.put("panNameMatchScore", identity.getOrDefault("panNameMatchScore", 100));
         identityDetails.put("panSource", identity.getOrDefault("panSource", "DIGILOCKER"));
         identityDetails.put("panMaskedAadhaar", identity.getOrDefault("panMaskedAadhaar", ""));
         identityDetails.put("panAadhaarLast4", identity.getOrDefault("panAadhaarLast4", ""));

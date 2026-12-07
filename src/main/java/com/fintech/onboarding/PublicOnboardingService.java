@@ -163,7 +163,9 @@ public class PublicOnboardingService {
                 """, sessionHash, Timestamp.from(sessionExpiresAt), inviteId);
 
         if (journeyId != null) {
-            journeyTracker.mergeIdentity(journeyId, Map.of("phoneVerified", true));
+            journeyTracker.mergeIdentity(journeyId, Map.of(
+                    "phoneVerified", true,
+                    "declaredName", String.valueOf(row.get("full_name")).trim()));
             journeyTracker.record(
                     journeyId, null, JourneyTracker.PHONE_VERIFIED, "SUCCESS",
                     Map.of("maskedMobile", OtpService.maskMobile(mobile)),
@@ -253,7 +255,13 @@ public class PublicOnboardingService {
         UUID hubId = (UUID) row.get("hub_id");
         UUID createdBy = (UUID) row.get("created_by");
 
-        String verifiedName = String.valueOf(identity.getOrDefault("aadhaarName", row.get("full_name")));
+        IdName.Resolved official = IdName.resolve(
+                String.valueOf(identity.getOrDefault("panName", "")),
+                String.valueOf(identity.getOrDefault("aadhaarName", "")),
+                String.valueOf(row.get("full_name")));
+        String verifiedName = official.name().isBlank()
+                ? String.valueOf(row.get("full_name"))
+                : official.name();
         UUID userId = UUID.randomUUID();
         String gfinCode = generateGfinCode();
         String pwdHash = passwordEncoder.encode(validPassword);
@@ -262,11 +270,11 @@ public class PublicOnboardingService {
         try {
             jdbc.update("""
                     INSERT INTO users
-                        (id, user_type, parent_id, hub_id, created_by, full_name, mobile, email,
+                        (id, user_type, parent_id, hub_id, created_by, full_name, name_source, mobile, email,
                          password_hash, pin_hash, code, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
                     """,
-                    userId, role, parentId, hubId, createdBy, verifiedName, mobile, email,
+                    userId, role, parentId, hubId, createdBy, verifiedName, official.source(), mobile, email,
                     pwdHash, pinHash, gfinCode);
         } catch (DuplicateKeyException e) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "MOBILE_ALREADY_REGISTERED",
@@ -287,6 +295,7 @@ public class PublicOnboardingService {
 
         Map<String, Object> identityDetails = new LinkedHashMap<>();
         identityDetails.put("fullName", verifiedName);
+        identityDetails.put("nameSource", official.source() == null ? "" : official.source());
         identityDetails.put("dob", identity.getOrDefault("dob", ""));
         identityDetails.put("gender", identity.getOrDefault("gender", ""));
         identityDetails.put("permanentAddress", permanentAddress);
@@ -299,9 +308,10 @@ public class PublicOnboardingService {
         identityDetails.put("digilockerRef", identity.getOrDefault("digilockerRef", ""));
         identityDetails.put("aadhaarLinked", identity.getOrDefault("aadhaarLinked", aadhaarPanLinked));
         identityDetails.put("aadhaarPanLinked", aadhaarPanLinked);
+        identityDetails.put("declaredName", identity.getOrDefault("declaredName", row.get("full_name")));
+        identityDetails.put("aadhaarName", identity.getOrDefault("aadhaarName", verifiedName));
         identityDetails.put("panLast4", identity.getOrDefault("panLast4", ""));
         identityDetails.put("panName", identity.getOrDefault("panName", ""));
-        identityDetails.put("panNameMatchScore", identity.getOrDefault("panNameMatchScore", 100));
         identityDetails.put("panSource", identity.getOrDefault("panSource", "DIGILOCKER"));
         identityDetails.put("panMaskedAadhaar", identity.getOrDefault("panMaskedAadhaar", ""));
         identityDetails.put("panAadhaarLast4", identity.getOrDefault("panAadhaarLast4", ""));

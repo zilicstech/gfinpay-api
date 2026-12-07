@@ -6,6 +6,7 @@ import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
 import com.fintech.ledger.WalletService;
 import com.fintech.onboarding.JourneyTracker;
+import com.fintech.onboarding.PartnerProgressService;
 import com.fintech.persistence.config.PlatformServiceRepository;
 import com.fintech.persistence.finance.AgentKycProfileRepository;
 import com.fintech.persistence.identity.UserRepository;
@@ -61,6 +62,12 @@ public class AdminPlatformService {
     private final AgentKycProfileRepository kycProfiles;
     private final JourneyTracker journeyTracker;
     private PlatformLedgerService platformLedger;
+    private PartnerProgressService partnerProgress;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setPartnerProgress(PartnerProgressService partnerProgress) {
+        this.partnerProgress = partnerProgress;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public void setPlatformLedger(PlatformLedgerService platformLedger) {
@@ -706,7 +713,11 @@ public class AdminPlatformService {
             sql.append(" OFFSET ?");
             args.add(offset);
         }
-        return jdbc.queryForList(sql.toString(), args.toArray());
+        List<Map<String, Object>> users = jdbc.queryForList(sql.toString(), args.toArray());
+        if (partnerProgress != null) {
+            partnerProgress.attachSummaries(users);
+        }
+        return users;
     }
 
     public Map<String, Object> getUser(UUID id) {
@@ -799,6 +810,9 @@ public class AdminPlatformService {
         }
         if ("RETAILER".equals(type)) {
             user.put("activation", finance.activationSummary(id));
+        }
+        if (partnerProgress != null && ("RETAILER".equals(type) || "MASTER_DISTRIBUTOR".equals(type))) {
+            partnerProgress.attachSummaries(List.of(user));
         }
         return user;
     }
@@ -1519,7 +1533,7 @@ public class AdminPlatformService {
 
     private static String userListSql(String where) {
         return """
-                SELECT u.id, u.user_type::text AS user_type, u.full_name, u.mobile, u.email, u.code,
+                SELECT u.id, u.user_type::text AS user_type, u.full_name, u.name_source, u.mobile, u.email, u.code,
                        u.status::text AS status, u.created_at, u.parent_id, u.hub_id, u.created_by,
                        p.full_name AS parent_name, c.full_name AS created_by_name, c.code AS created_by_code,
                        h.name AS hub_name, h.code AS hub_code,

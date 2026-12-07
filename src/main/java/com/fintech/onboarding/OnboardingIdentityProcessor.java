@@ -337,47 +337,13 @@ public class OnboardingIdentityProcessor {
             String resolvedPincode = String.valueOf(permanentAddress.getOrDefault("pincode", aadhaar.pincode()));
             String resolvedFullAddress = String.valueOf(permanentAddress.getOrDefault("fullAddress", aadhaar.address()));
 
-            // For re-verification of an existing partner, bind Aadhaar name to existing account holder name
-            if (expectedExistingName != null && !expectedExistingName.isBlank()) {
-                int nameScore = NameMatcher.score(aadhaar.fullName(), expectedExistingName);
-                if (nameScore < NameMatcher.DEFAULT_THRESHOLD) {
-                    Map<String, Object> patch = new LinkedHashMap<>();
-                    patch.put("aadhaarPendingReview", true);
-                    patch.put("aadhaarName", aadhaar.fullName());
-                    patch.put("expectedAccountName", expectedExistingName);
-                    patch.put("aadhaarNameMatchScore", nameScore);
-                    patch.put("dob", aadhaar.dob());
-                    patch.put("gender", aadhaar.gender());
-                    patch.put("permanentAddress", permanentAddress);
-                    patch.put("address", resolvedFullAddress);
-                    patch.put("city", resolvedCity);
-                    patch.put("state", resolvedState);
-                    patch.put("pincode", resolvedPincode);
-                    patch.put("maskedAadhaar", masked);
-                    patch.put("aadhaarLast4", last4);
-                    patch.put("digilockerRef", clientId);
-                    patch.put("aadhaarLinked", status.aadhaarLinked());
-                    patch.put("digilockerPanAvailable", digilockerPanAvailable);
-                    patch.put("digilockerPanNumber", digilockerPanNumber);
-                    patch.put("digilockerCompletingAt", 0L);
-                    journeyTracker.mergeIdentity(journeyId, patch);
-
-                    jdbc.update("UPDATE onboarding_journeys SET status = 'NEEDS_REVIEW', last_activity_at = now() WHERE id = ?", journeyId);
-                    journeyTracker.record(
-                            journeyId, userId, JourneyTracker.AADHAAR_VERIFIED, "FAILURE",
-                            Map.of("reason", "ACCOUNT_NAME_MISMATCH", "aadhaarName", aadhaar.fullName(),
-                                    "accountName", expectedExistingName, "score", nameScore),
-                            lat, lng, ip, userAgent, false);
-                    throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "NEEDS_REVIEW",
-                            "Aadhaar name (" + aadhaar.fullName() + ") does not match registered account name ("
-                                    + expectedExistingName + "). Flagged for admin review.");
-                }
-            }
-
             Map<String, Object> patch = new LinkedHashMap<>();
             patch.put("aadhaarVerified", true);
             patch.put("aadhaarPendingReview", false);
             patch.put("aadhaarName", aadhaar.fullName());
+            if (expectedExistingName != null && !expectedExistingName.isBlank()) {
+                patch.put("declaredName", expectedExistingName.trim());
+            }
             patch.put("dob", aadhaar.dob());
             patch.put("gender", aadhaar.gender());
             patch.put("permanentAddress", permanentAddress);
@@ -542,7 +508,6 @@ public class OnboardingIdentityProcessor {
         BigDecimal lng = toBigDecimal(identity.get("longitude"));
 
         SurepassClient.PanRecord rec = surepass.panComprehensive(pan, aadhaarName);
-        int matchScore = NameMatcher.score(aadhaarName, rec.fullName());
         String panLast4 = pan.substring(6);
         String panEnc = fieldCipher.encrypt(pan);
 
@@ -555,13 +520,12 @@ public class OnboardingIdentityProcessor {
                 && (!panAadhaarLast4.isBlank() ? last4DigitsMatched : !aadhaarLast4.isBlank());
         String panSource = digilockerPanAvailable ? "DIGILOCKER" : "MANUAL_UPLOAD";
 
-        if (!rec.valid() || matchScore < NameMatcher.DEFAULT_THRESHOLD) {
+        if (!rec.valid()) {
             int failures = journeyTracker.recordFailureAndCheckReview(journeyId, inviteId, JourneyTracker.PAN_VERIFIED);
             Map<String, Object> patch = new LinkedHashMap<>();
             patch.put("panLast4", panLast4);
             patch.put("panEncrypted", panEnc);
             patch.put("panName", rec.fullName());
-            patch.put("panNameMatchScore", matchScore);
             patch.put("panProviderRef", rec.providerRef());
             patch.put("panMaskedAadhaar", panMaskedAadhaar);
             patch.put("panAadhaarLast4", panAadhaarLast4);
@@ -578,22 +542,16 @@ public class OnboardingIdentityProcessor {
             journeyTracker.record(
                     journeyId, userId, JourneyTracker.PAN_VERIFIED, "FAILURE",
                     Map.of("panLast4", panLast4, "panName", rec.fullName(), "aadhaarName", aadhaarName,
-                            "score", matchScore, "seeded", rec.aadhaarSeeded(),
-                            "aadhaarPanLinked", aadhaarPanLinked, "failures", failures),
+                            "seeded", rec.aadhaarSeeded(), "aadhaarPanLinked", aadhaarPanLinked, "failures", failures),
                     lat, lng, ip, userAgent, false);
 
             if (failures >= 3) {
                 throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "NEEDS_REVIEW",
-                        "PAN verification failed 3 times (name match score " + matchScore
-                                + "). Your application is now under admin review.");
+                        "PAN could not be validated after 3 attempts. Your application is now under admin review.");
             }
-            if (!rec.valid()) {
-                throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PAN",
-                        "PAN number could not be validated by Income Tax records");
-            }
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "PAN_NAME_MISMATCH",
-                    "PAN name (" + rec.fullName() + ") did not match Aadhaar name (" + aadhaarName
-                            + "). " + (3 - failures) + " attempt(s) remaining.");
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_PAN",
+                    "PAN number could not be validated by Income Tax records. "
+                            + (3 - failures) + " attempt(s) remaining.");
         }
 
         if (manualPanBytes != null) {
@@ -609,9 +567,13 @@ public class OnboardingIdentityProcessor {
         patch.put("panLast4", panLast4);
         patch.put("panEncrypted", panEnc);
         patch.put("panName", rec.fullName());
-        patch.put("panNameMatchScore", matchScore);
         patch.put("panProviderRef", rec.providerRef());
         patch.put("panSource", panSource);
+        IdName.Resolved official = IdName.resolve(rec.fullName(), aadhaarName, "");
+        patch.put("officialName", official.name());
+        if (official.source() != null) {
+            patch.put("nameSource", official.source());
+        }
         patch.put("panMaskedAadhaar", panMaskedAadhaar);
         patch.put("panAadhaarLast4", panAadhaarLast4);
         patch.put("panAadhaarLast4Match", last4DigitsMatched);
@@ -622,23 +584,47 @@ public class OnboardingIdentityProcessor {
             patch.put("hasFullAadhaar", true);
         }
         journeyTracker.mergeIdentity(journeyId, patch);
+        applyOfficialName(inviteId, userId, official);
 
         journeyTracker.record(
                 journeyId, userId, JourneyTracker.PAN_VERIFIED, "SUCCESS",
-                Map.of("panLast4", panLast4, "panName", rec.fullName(), "score", matchScore,
+                Map.of("panLast4", panLast4, "panName", rec.fullName(), "aadhaarName", aadhaarName,
                         "providerRef", rec.providerRef(), "panSource", panSource,
                         "aadhaarPanLinked", aadhaarPanLinked, "last4Matched", last4DigitsMatched),
                 lat, lng, ip, userAgent, true);
 
-        return Map.of(
-                "currentStep", JourneyTracker.PAN_VERIFIED,
-                "panLast4", panLast4,
-                "panName", rec.fullName(),
-                "nameMatchScore", matchScore,
-                "panSource", panSource,
-                "aadhaarPanLinked", aadhaarPanLinked,
-                "panAadhaarLast4Match", last4DigitsMatched,
-                "hasFullAadhaar", alreadyHasFullAadhaar);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("currentStep", JourneyTracker.PAN_VERIFIED);
+        out.put("panLast4", panLast4);
+        out.put("panName", rec.fullName());
+        out.put("aadhaarName", aadhaarName);
+        out.put("officialName", official.name());
+        out.put("nameSource", official.source() == null ? "" : official.source());
+        out.put("panSource", panSource);
+        out.put("aadhaarPanLinked", aadhaarPanLinked);
+        out.put("panAadhaarLast4Match", last4DigitsMatched);
+        out.put("hasFullAadhaar", alreadyHasFullAadhaar);
+        return out;
+    }
+
+    private void applyOfficialName(UUID inviteId, UUID userId, IdName.Resolved official) {
+        if (official == null || official.source() == null || official.name().isBlank()) {
+            return;
+        }
+        if (inviteId != null) {
+            jdbc.update("""
+                    UPDATE onboarding_invites
+                       SET full_name = ?, updated_at = now()
+                     WHERE id = ?
+                    """, official.name(), inviteId);
+        }
+        if (userId != null) {
+            jdbc.update("""
+                    UPDATE users
+                       SET full_name = ?, name_source = ?, updated_at = now()
+                     WHERE id = ?
+                    """, official.name(), official.source(), userId);
+        }
     }
 
     private String resolveDigilockerOrStoredAadhaarEnc(String maskedFromDigilocker, String last4, UUID userId) {
