@@ -566,6 +566,7 @@ public class FinanceService {
         }
         if (me.platformStaff() || "MASTER_DISTRIBUTOR".equals(me.userType())) {
             access.assertNetworkUser(retailerId);
+            access.forbidHubAdminRetailerApproval(retailerId);
             retailerRow(retailerId);
             return;
         }
@@ -578,6 +579,7 @@ public class FinanceService {
                     "Only a platform admin can activate a retailer");
         }
         access.assertNetworkUser(retailerId);
+        access.forbidHubAdminRetailerApproval(retailerId);
         retailerRow(retailerId);
     }
 

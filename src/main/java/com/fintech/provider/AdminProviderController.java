@@ -258,6 +258,7 @@ public class AdminProviderController {
     public ApiResponse<List<Map<String, Object>>> listUserEmeraldLogs(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "40") int limit) {
+        onboarding.rejectHubAdminRetailerProviderAccess(id);
         if (emeraldAuditLogs == null) {
             return ApiResponse.ok(List.of());
         }
@@ -269,6 +270,7 @@ public class AdminProviderController {
     public ApiResponse<List<Map<String, Object>>> listUserIserveuLogs(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "40") int limit) {
+        onboarding.rejectHubAdminRetailerProviderAccess(id);
         if (iserveuAuditLogs == null) {
             return ApiResponse.ok(List.of());
         }
@@ -294,6 +296,7 @@ public class AdminProviderController {
     public ApiResponse<List<Map<String, Object>>> listUserInstantPayLogs(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "40") int limit) {
+        onboarding.rejectHubAdminRetailerProviderAccess(id);
         if (instantPayAuditLogs == null) {
             return ApiResponse.ok(List.of());
         }

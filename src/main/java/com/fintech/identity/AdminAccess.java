@@ -60,6 +60,32 @@ public class AdminAccess {
         }
     }
 
+    /**
+     * Hub admins may view a retailer or distributor in their hub. Changing identity,
+     * business, the agreement, status, wallet, or provider is reserved for super admin
+     * and platform admin.
+     */
+    public void forbidHubAdminRetailerApproval(UUID userId) {
+        if (userId == null || !me().hubAdmin()) {
+            return;
+        }
+        String type;
+        try {
+            type = jdbc.queryForObject(
+                    "SELECT user_type::text FROM users WHERE id = ?", String.class, userId);
+        } catch (EmptyResultDataAccessException e) {
+            return;
+        }
+        if ("RETAILER".equals(type)) {
+            throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "A hub admin cannot change a retailer");
+        }
+        if ("MASTER_DISTRIBUTOR".equals(type)) {
+            throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "A hub admin cannot change a distributor");
+        }
+    }
+
     /** null = unrestricted (super admin or platform admin); otherwise assigned hub ids. */
     public List<UUID> hubIdsOrNull() {
         if (superAdminOrPlatformAdmin()) {

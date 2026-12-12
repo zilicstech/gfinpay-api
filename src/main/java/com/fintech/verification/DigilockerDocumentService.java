@@ -265,6 +265,7 @@ public class DigilockerDocumentService {
                                                     String ip, String userAgent) {
         requireAdmin(me);
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
 
         String cleanNote = note == null || note.isBlank() ? null : note.trim();
         if (!approve && cleanNote == null) {
@@ -393,6 +394,7 @@ public class DigilockerDocumentService {
     public List<Map<String, Object>> refetchForUser(AuthPrincipal me, UUID userId) {
         requireAdmin(me);
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         documentFetcher.refetchForUser(userId);
         return listDocumentsForUser(userId);
     }

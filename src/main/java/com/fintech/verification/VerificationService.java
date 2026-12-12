@@ -277,6 +277,7 @@ public class VerificationService {
 
     @Transactional
     public Map<String, Object> reviewSignatoryFace(AuthPrincipal me, UUID userId, boolean matched, String note) {
+        access.forbidHubAdminRetailerApproval(userId);
         ensureProfile(userId);
         businessRegistration.reviewSignatoryFace(me, userId, matched, note);
         return view(userId, true);
@@ -450,6 +451,7 @@ public class VerificationService {
             throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN", "Only an admin can review personal identity");
         }
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         ensureProfile(userId);
         Map<String, Object> profile = profile(userId);
         String cleanNote = blank(note);
@@ -513,6 +515,7 @@ public class VerificationService {
             throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN", "Only an admin can review business registrations");
         }
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         ensureProfile(userId);
         Map<String, Object> profile = profile(userId);
         String current = String.valueOf(profile.get("business_status"));

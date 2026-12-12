@@ -107,6 +107,16 @@ public class ProviderOnboardingService {
         return buildAdminView(userId);
     }
 
+    /** Hub admins may view a retailer. They cannot onboard, route, or inspect provider logs. */
+    public void rejectHubAdminRetailerProviderAccess(UUID userId) {
+        access.forbidHubAdminRetailerApproval(userId);
+    }
+
+    private void assertCanManageRetailerProvider(UUID userId) {
+        access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
+    }
+
     @Transactional
     public Map<String, Object> onboardToEmerald(
             AuthPrincipal admin,
@@ -114,7 +124,7 @@ public class ProviderOnboardingService {
             String aadhaarOverride,
             String emailOverride,
             String requestedPipe) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         ensureProfileRow(userId);
 
         // Allow Admin to backfill missing 12-digit Aadhaar or email for legacy
@@ -273,6 +283,7 @@ public class ProviderOnboardingService {
             String aadhaarOverride,
             String emailOverride,
             String requestedPipe) {
+        assertCanManageRetailerProvider(userId);
         String providerCode = normalizeProviderCode(providerCodeRaw);
         if (PROVIDER_EMERALD.equals(providerCode)) {
             return onboardToEmerald(admin, userId, aadhaarOverride, emailOverride, requestedPipe);
@@ -294,7 +305,7 @@ public class ProviderOnboardingService {
             UUID userId,
             String aadhaarOverride,
             String emailOverride) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         requireInstantPayConfigured();
         ensureProfileRow(userId);
 
@@ -460,7 +471,7 @@ public class ProviderOnboardingService {
             String payeeVpaRaw,
             String retailerCodeRaw,
             String pastedLine) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         IserveuOnboardingLine parsed = IserveuOnboardingLine.parse(pastedLine);
         String account = digits(firstFilled(accountNumberRaw, parsed == null ? "" : parsed.accountNumber()));
         String vpa = firstFilled(payeeVpaRaw, parsed == null ? "" : parsed.vpa()).trim();
@@ -517,7 +528,7 @@ public class ProviderOnboardingService {
     @Transactional
     public Map<String, Object> setProviderPriorities(AuthPrincipal admin, UUID userId,
             List<ProviderPriority> priorities) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         if (priorities == null || priorities.isEmpty()) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "PRIORITY_REQUIRED",
                     "Choose a priority for each provider.");
@@ -559,7 +570,7 @@ public class ProviderOnboardingService {
 
     @Transactional
     public Map<String, Object> syncEmeraldBank(AuthPrincipal admin, UUID userId, String requestedPipe) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         RetailerOnboardingProfileAssembler.RetailerProviderDossier d = assembler.assemble(userId);
         if (d.bankAccountId() == null) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "BANK_ACCOUNT_MISSING",
@@ -586,6 +597,7 @@ public class ProviderOnboardingService {
     @Transactional
     public Map<String, Object> syncProviderBank(AuthPrincipal admin, UUID userId, String providerCodeRaw,
             String pipeCode) {
+        assertCanManageRetailerProvider(userId);
         String providerCode = normalizeProviderCode(providerCodeRaw);
         if (PROVIDER_EMERALD.equals(providerCode)) {
             return syncEmeraldBank(admin, userId, pipeCode);
@@ -599,7 +611,7 @@ public class ProviderOnboardingService {
 
     @Transactional
     public Map<String, Object> syncInstantPayBank(AuthPrincipal admin, UUID userId) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         requireInstantPayConfigured();
         RetailerOnboardingProfileAssembler.InstantPayOnboardingProfile ip = assembler.assembleForInstantPay(userId);
         if (ip.bankAccountId() == null) {
@@ -625,20 +637,21 @@ public class ProviderOnboardingService {
 
     @Transactional
     public Map<String, Object> refreshEmeraldStatus(UUID userId) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         syncFromEmeraldLive(userId);
         return buildAdminView(userId);
     }
 
     @Transactional
     public Map<String, Object> refreshInstantPayStatus(UUID userId) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         syncFromInstantPayLive(userId);
         return buildAdminView(userId);
     }
 
     @Transactional
     public Map<String, Object> refreshProviderStatus(UUID userId, String providerCodeRaw) {
+        assertCanManageRetailerProvider(userId);
         String providerCode = normalizeProviderCode(providerCodeRaw);
         if (PROVIDER_EMERALD.equals(providerCode)) {
             return refreshEmeraldStatus(userId);
@@ -646,13 +659,13 @@ public class ProviderOnboardingService {
         if (PROVIDER_INSTANTPAY.equals(providerCode)) {
             return refreshInstantPayStatus(userId);
         }
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         return buildAdminView(userId);
     }
 
     @Transactional(noRollbackFor = ApiException.class)
     public Map<String, Object> verifyRetailerBank(UUID userId, UUID bankId) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         if (retailerBanks == null) {
             throw ApiException.of(HttpStatus.INTERNAL_SERVER_ERROR, "BANK_SERVICE_UNAVAILABLE",
                     "Bank verification service is unavailable.");
@@ -663,7 +676,7 @@ public class ProviderOnboardingService {
 
     @Transactional
     public Map<String, Object> setRetailerBankActive(UUID userId, UUID bankId, boolean active) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         if (retailerBanks == null) {
             throw ApiException.of(HttpStatus.INTERNAL_SERVER_ERROR, "BANK_SERVICE_UNAVAILABLE",
                     "Bank verification service is unavailable.");
@@ -825,7 +838,7 @@ public class ProviderOnboardingService {
             Boolean enabledForRetailer,
             Boolean reopenBiometric,
             Integer retailerPriority) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT enabled_for_retailer, retailer_priority
                   FROM provider_pipe_activations
@@ -861,7 +874,7 @@ public class ProviderOnboardingService {
     }
 
     public String exportVendor2Csv(UUID userId) {
-        access.assertNetworkUser(userId);
+        assertCanManageRetailerProvider(userId);
         RetailerOnboardingProfileAssembler.RetailerProviderDossier d = assembler.assemble(userId);
         return assembler.toVendor2Csv(d, "GFINPAY");
     }

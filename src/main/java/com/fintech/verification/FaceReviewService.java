@@ -39,6 +39,7 @@ public class FaceReviewService {
                     "Only an admin can review face verification");
         }
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
 
         Map<String, Object> profileRow;
         try {

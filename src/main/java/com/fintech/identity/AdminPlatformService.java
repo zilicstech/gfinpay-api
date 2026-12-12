@@ -901,6 +901,9 @@ public class AdminPlatformService {
                 "PENDING_KYC", "PENDING_ACTIVATION").contains(status)) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_STATUS", "Unknown status");
         }
+        if ("RETAILER".equals(type) || "MASTER_DISTRIBUTOR".equals(type)) {
+            access.forbidHubAdminRetailerApproval(userId);
+        }
         if ("RETAILER".equals(type) && "ACTIVE".equals(status)) {
             String current = jdbc.queryForObject("SELECT status::text FROM users WHERE id = ?", String.class, userId);
             boolean restoring = "SUSPENDED".equals(current) || "INACTIVE".equals(current);
@@ -941,6 +944,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> requireReverification(UUID userId) {
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         String type = jdbc.queryForObject("SELECT user_type::text FROM users WHERE id = ?", String.class, userId);
         if (!"RETAILER".equals(type) && !"MASTER_DISTRIBUTOR".equals(type)) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_USER_TYPE",
@@ -975,6 +979,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> requestLocationUpdate(UUID userId) {
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         String type = jdbc.queryForObject("SELECT user_type::text FROM users WHERE id = ?", String.class, userId);
         if (!"RETAILER".equals(type) && !"MASTER_DISTRIBUTOR".equals(type)) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_USER_TYPE",
@@ -1029,6 +1034,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> transferRetailer(UUID retailerId, UUID distributorId) {
         access.assertNetworkUser(retailerId);
+        access.forbidHubAdminRetailerApproval(retailerId);
         Map<String, Object> parent = one(
                 "SELECT id, user_type::text AS user_type, hub_id FROM users WHERE id = ?",
                 distributorId, "DISTRIBUTOR_NOT_FOUND", "Distributor does not exist");
@@ -1048,6 +1054,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> resetPassword(UUID userId, String password) {
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         String type = jdbc.queryForObject("SELECT user_type::text FROM users WHERE id = ?", String.class, userId);
         if ("SUPER_ADMIN".equals(type) && !userId.equals(access.me().userId())) {
             throw ApiException.of(HttpStatus.FORBIDDEN, "FORBIDDEN", "Cannot reset super admin password");
@@ -1074,6 +1081,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> setWalletFrozen(UUID userId, boolean frozen) {
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         String status = frozen ? "FROZEN" : "ACTIVE";
         int n = walletRepository.updateStatus(userId, status, !frozen);
         if (n == 0) {
@@ -1085,6 +1093,7 @@ public class AdminPlatformService {
     @Transactional
     public Map<String, Object> adjustWallet(UUID userId, BigDecimal amount, String direction, String narration) {
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         if (amount == null || amount.signum() <= 0) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_AMOUNT", "Amount must be positive");
         }

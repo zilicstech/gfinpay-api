@@ -96,6 +96,7 @@ public class AgreementService {
             String userAgent) {
         requireAdmin(me);
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
         ensureKycProfile(userId);
 
         Map<String, Object> profile = loadKycProfile(userId);
@@ -208,6 +209,7 @@ public class AgreementService {
         Map<String, Object> row = requireAgreementById(agreementId);
         UUID userId = (UUID) row.get("user_id");
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
 
         String status = text(row.get("status"));
         if ("RELEASED".equals(status)) {
@@ -322,6 +324,7 @@ public class AgreementService {
         Map<String, Object> row = requireAgreementById(agreementId);
         UUID userId = (UUID) row.get("user_id");
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
 
         String status = text(row.get("status"));
         if ("VOID".equals(status)) {
@@ -639,6 +642,7 @@ public class AgreementService {
         Map<String, Object> row = requireAgreementById(agreementId);
         UUID userId = (UUID) row.get("user_id");
         access.assertNetworkUser(userId);
+        access.forbidHubAdminRetailerApproval(userId);
 
         String status = text(row.get("status"));
         String cleanNote = note == null ? null : note.trim();
