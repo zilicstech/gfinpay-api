@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fintech.emerald.EmeraldMessageSanitizer;
 import com.fintech.emerald.EmeraldTraceContext;
+import com.fintech.commission.CommissionEngine;
 import com.fintech.ledger.LedgerService;
 import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.TransactionService;
@@ -69,11 +70,17 @@ public class PayoutService {
     private final IdempotencyService idempotency;
     private final OutboxWriter outbox;
     private PlatformLedgerService platformLedger;
+    private CommissionEngine commissionEngine;
     private final int minCashoutTxns;
 
     @org.springframework.beans.factory.annotation.Autowired
     public void setPlatformLedger(PlatformLedgerService platformLedger) {
         this.platformLedger = platformLedger;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setCommissionEngine(CommissionEngine commissionEngine) {
+        this.commissionEngine = commissionEngine;
     }
     private final BigDecimal minAmount;
     private final BigDecimal maxAmount;
@@ -291,7 +298,7 @@ public class PayoutService {
         }
         SettlementCustomer customer = iserveu ? loadSettlementCustomer(userId, bank) : SettlementCustomer.empty();
 
-        BigDecimal fee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal fee = payoutFee(userId, amount);
         BigDecimal totalDebit = amount.add(fee);
         String idemKey = ExternalRefs.requireKey(idempotencyKey);
         String canonical = amount.toPlainString() + "|" + mode + "|" + cleanRemarks + "|" + lat.toPlainString() + "|" + lng.toPlainString();
@@ -445,6 +452,7 @@ public class PayoutService {
                 walletService.lockByWalletId(hold.walletId());
                 walletService.adjustCache(hold.walletId(), BigDecimal.ZERO, hold.totalDebit().negate());
                 bank(txnId, "PRINCIPAL", "DEBIT", hold.amount(), "Payout principal paid to bank");
+                settleCommission(txnId, hold.amount());
             }
             jdbc.update("""
                     UPDATE payout_transfers
@@ -632,6 +640,7 @@ public class PayoutService {
                     walletService.lockByWalletId(walletId);
                     walletService.adjustCache(walletId, BigDecimal.ZERO, total.negate());
                     bank(txnId, "PRINCIPAL", "DEBIT", amount, "Payout principal paid to bank");
+                    settleCommission(txnId, amount);
                 }
                 jdbc.update("""
                         UPDATE payout_transfers
@@ -680,6 +689,9 @@ public class PayoutService {
                             "Settlement payout bank return refund");
                     bank(txnId, group, "REVERSAL", "CREDIT", amount, "Payout principal returned by bank");
                     walletService.adjustCache(walletId, total, BigDecimal.ZERO);
+                    if (commissionEngine != null) {
+                        commissionEngine.reverseRewards(txnId, "Payout commission reversal");
+                    }
                 }
             } else {
                 return;
@@ -923,6 +935,36 @@ public class PayoutService {
 
     private static String str(Object val) {
         return val == null ? "" : String.valueOf(val).trim();
+    }
+
+    /** Fee taken from the retailer wallet on top of the payout. Bank-paid commission adds nothing. */
+    private void settleCommission(UUID txnId, BigDecimal amount) {
+        if (commissionEngine == null || txnId == null || amount == null) {
+            return;
+        }
+        Object agent = transactionService.getById(txnId).get("agent_user_id");
+        if (agent instanceof UUID userId) {
+            commissionEngine.creditRewards(txnId, userId, "PAYOUT", amount);
+        }
+    }
+
+    public BigDecimal payoutFee(UUID userId, BigDecimal amount) {
+        if (commissionEngine == null || amount == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return commissionEngine.resolve(userId, "PAYOUT", amount).fee().setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public Map<String, Object> quote(UUID userId, BigDecimal rawAmount) {
+        BigDecimal amount = rawAmount == null
+                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                : rawAmount.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal fee = payoutFee(userId, amount);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("amount", amount);
+        out.put("fee", fee);
+        out.put("totalDebit", amount.add(fee));
+        return out;
     }
 
     private void bank(UUID txnId, String kind, String direction, BigDecimal amount, String narration) {

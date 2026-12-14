@@ -890,6 +890,7 @@ public class AepsService {
                             bank(txnId, group, "REVERSAL", "CREDIT", amount, "AePS cash deposit returned by bank");
                             walletService.adjustCache(walletId, amount, BigDecimal.ZERO);
                         }
+                        commissionEngine.reverseRewards(txnId, "AePS commission reversal");
                     }
                 } else if ("HOLD".equalsIgnoreCase(curStatus)) {
                     if (transactionService.transition(txnId, "REVERSED", blankToNull(rrn), reason)) {
@@ -949,6 +950,7 @@ public class AepsService {
                 walletService.lockByWalletId(walletId);
                 walletService.adjustCache(walletId, BigDecimal.ZERO, amount.negate());
                 bank(txnId, "SETTLEMENT", "DEBIT", amount, "AePS cash deposit paid to bank");
+                commissionEngine.creditRewards(txnId, userId, "CASHOUT_AEPS", amount);
             }
         }
 

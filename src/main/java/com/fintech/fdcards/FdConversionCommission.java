@@ -40,7 +40,8 @@ public class FdConversionCommission {
         BigDecimal amount = lead.get("budget") == null ? BigDecimal.ONE : (BigDecimal) lead.get("budget");
         CommissionEngine.Resolution res = commissionEngine.resolve(retailerId, "FD_CARD", amount);
         if (res.ruleId() == null
-                || res.retailerShare().add(res.distributorShare()).add(res.hubShare()).signum() <= 0) {
+                || res.retailerShare().add(res.distributorShare()).add(res.hubShare()).add(res.platformShare())
+                        .signum() <= 0) {
             return;
         }
         UUID leadId = (UUID) lead.get("id");

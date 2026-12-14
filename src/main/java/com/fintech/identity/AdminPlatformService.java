@@ -1,5 +1,6 @@
 package com.fintech.identity;
 
+import com.fintech.commission.CommissionEngine;
 import com.fintech.finance.FinanceService;
 import com.fintech.ledger.LedgerService;
 import com.fintech.ledger.PlatformLedgerService;
@@ -414,7 +415,6 @@ public class AdminPlatformService {
                 "SELECT code, name, description, enabled, updated_at FROM platform_services WHERE code = ?", code);
     }
 
-    private static final Set<String> CUSTOMER_CAPABLE = Set.of("DMT", "BBPS");
     private static final BigDecimal HUNDRED = new BigDecimal("100");
     /** Top of an open-ended slab. The UI shows this as "and above". */
     private static final BigDecimal SLAB_MAX = new BigDecimal("999999999");
@@ -479,7 +479,7 @@ public class AdminPlatformService {
         String code = serviceCode == null ? "" : serviceCode.trim().toUpperCase(Locale.ROOT);
         List<CommissionSlab> clean = new ArrayList<>();
         for (CommissionSlabInput slab : slabs == null ? List.<CommissionSlabInput>of() : slabs) {
-            clean.add(normaliseSlab(code, slab));
+            clean.add(normaliseSlab(slab));
         }
         clean.sort(Comparator.comparing(CommissionSlab::min));
         requireNoOverlap(clean);
@@ -500,19 +500,11 @@ public class AdminPlatformService {
                     """, UUID.randomUUID(), txnType, slab.min(), slab.max(), slab.mode(), slab.source(),
                     slab.value(), slab.minimum(), slab.retailer(), slab.distributor(), slab.hub(), slab.platform());
         }
-        if ("HOSPI_CASH".equals(code) && vendorCommission != null) {
-            BigDecimal vendor = nonNegative(vendorCommission).setScale(2, RoundingMode.HALF_UP);
-            jdbc.update("""
-                    UPDATE hospi_cash_settings
-                       SET vendor_commission = ?, updated_at = now()
-                     WHERE id IS TRUE
-                    """, vendor);
-        }
         log.info("COMMISSION_SET service={} type={} slabs={}", code, txnType, clean.size());
         return commissionView(code);
     }
 
-    private CommissionSlab normaliseSlab(String serviceCode, CommissionSlabInput input) {
+    private CommissionSlab normaliseSlab(CommissionSlabInput input) {
         BigDecimal min = nonNegative(input.slabMin() == null ? BigDecimal.ZERO : input.slabMin())
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal max = nonNegative(input.slabMax() == null ? SLAB_MAX : input.slabMax())
@@ -522,13 +514,9 @@ public class AdminPlatformService {
                     "A slab maximum cannot be below its minimum");
         }
         String source = input.source() == null ? "" : input.source().trim().toUpperCase(Locale.ROOT);
-        if (!"BANK".equals(source) && !"CUSTOMER".equals(source)) {
+        if (!"BANK".equals(source) && !"CUSTOMER".equals(source) && !"RETAILER".equals(source)) {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
-                    "Commission source must be BANK or CUSTOMER");
-        }
-        if ("CUSTOMER".equals(source) && !CUSTOMER_CAPABLE.contains(serviceCode)) {
-            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "CUSTOMER_CHARGE_UNSUPPORTED",
-                    "This service is paid by the bank, so nothing extra is collected from the customer");
+                    "Commission source must be BANK, CUSTOMER, or RETAILER");
         }
         String mode = input.mode() == null ? "" : input.mode().trim().toUpperCase(Locale.ROOT);
         if ("FLAT".equals(mode)) {
@@ -556,7 +544,7 @@ public class AdminPlatformService {
             throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INVALID_COMMISSION",
                     "Set the commission amount before splitting it");
         }
-        BigDecimal minimum = "CUSTOMER".equals(source) && "PERCENT".equals(mode)
+        BigDecimal minimum = ("CUSTOMER".equals(source) || "RETAILER".equals(source)) && "PERCENT".equals(mode)
                 ? nonNegative(input.customerChargeMin() == null ? BigDecimal.ZERO : input.customerChargeMin())
                         .setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -602,7 +590,7 @@ public class AdminPlatformService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("serviceCode", code);
         out.put("txnType", txnType);
-        out.put("customerCapable", CUSTOMER_CAPABLE.contains(code));
+        out.put("customerCapable", true);
         out.put("slabs", slabs);
         // The lowest slab doubles as the summary so single-slab callers read the same fields as before.
         Map<String, Object> first = slabs.isEmpty() ? null : slabs.get(0);
@@ -613,7 +601,6 @@ public class AdminPlatformService {
                 "hubSplit", "platformSplit" }) {
             out.put(field, first == null ? nil : first.get(field));
         }
-        attachVendorCommission(code, out);
         return out;
     }
 
@@ -622,8 +609,7 @@ public class AdminPlatformService {
         slab.put("id", row.get("id"));
         slab.put("slabMin", valueOf(row.get("slab_min")).setScale(2, RoundingMode.HALF_UP));
         slab.put("slabMax", valueOf(row.get("slab_max")).setScale(2, RoundingMode.HALF_UP));
-        slab.put("source", "CUSTOMER".equalsIgnoreCase(String.valueOf(row.get("commission_source")))
-                ? "CUSTOMER" : "BANK");
+        slab.put("source", CommissionEngine.commissionSource(row.get("commission_source")));
         slab.put("mode", "PERCENT".equalsIgnoreCase(String.valueOf(row.get("commission_type"))) ? "PERCENT" : "FIXED");
         slab.put("value", valueOf(row.get("commission_value")).setScale(2, RoundingMode.HALF_UP));
         slab.put("customerChargeMin", valueOf(row.get("customer_charge_min")).setScale(2, RoundingMode.HALF_UP));
@@ -641,17 +627,6 @@ public class AdminPlatformService {
                     "A split cannot be more than 100%");
         }
         return part;
-    }
-
-    private void attachVendorCommission(String serviceCode, Map<String, Object> out) {
-        if (!"HOSPI_CASH".equalsIgnoreCase(serviceCode)) {
-            return;
-        }
-        List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT vendor_commission FROM hospi_cash_settings WHERE id IS TRUE
-                """);
-        out.put("vendorCommission", rows.isEmpty() ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                : valueOf(rows.get(0).get("vendor_commission")).setScale(2, RoundingMode.HALF_UP));
     }
 
     private static String commissionTxnType(String serviceCode) {

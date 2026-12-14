@@ -317,7 +317,8 @@ public class SalesLeadService {
                 ? budget : BigDecimal.ONE;
         CommissionEngine.Resolution res = commissionEngine.resolve(retailerId, txnType, amount);
         if (res.ruleId() == null
-                || res.retailerShare().add(res.distributorShare()).add(res.hubShare()).signum() <= 0) {
+                || res.retailerShare().add(res.distributorShare()).add(res.hubShare()).add(res.platformShare())
+                        .signum() <= 0) {
             return;
         }
         WalletService.WalletInfo wallet = walletService.lockByUser(retailerId);

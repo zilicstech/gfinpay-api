@@ -1,9 +1,9 @@
 package com.fintech.commission;
 
-import com.fintech.dmt.DmtProperties;
 import com.fintech.ledger.LedgerService;
 import com.fintech.ledger.PlatformLedgerService;
 import com.fintech.ledger.WalletService;
+import com.fintech.platform.web.ApiException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -12,16 +12,15 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 /**
- * Commission settings per service, in amount slabs. Flat rupees or a percentage of the
- * transaction
- * are credited to the hub, distributor, and retailer rewards wallets.
- * For DMT, also resolves the Admin-configured (or property-default) wallet
- * surcharge ({@code fee})
- * deducted from the retailer's {@code MAIN} operating wallet.
+ * One commission rule for every service: an amount slab, where the commission is taken from,
+ * and how that amount is split. Bank commission is paid by the provider. Customer and retailer
+ * commission is an extra charge; a service that has not already included it has the fee debited
+ * from the retailer wallet here.
  */
 @Service
 public class CommissionEngine {
@@ -47,28 +46,17 @@ public class CommissionEngine {
     private final JdbcTemplate jdbc;
     private final WalletService walletService;
     private final LedgerService ledgerService;
-    private final DmtProperties dmtProps;
     private PlatformLedgerService platformLedger;
-
-    public CommissionEngine(JdbcTemplate jdbc, WalletService walletService, LedgerService ledgerService) {
-        this(jdbc, walletService, ledgerService, new DmtProperties());
-    }
 
     @Autowired
     public void setPlatformLedger(PlatformLedgerService platformLedger) {
         this.platformLedger = platformLedger;
     }
 
-    @Autowired
-    public CommissionEngine(
-            JdbcTemplate jdbc,
-            WalletService walletService,
-            LedgerService ledgerService,
-            DmtProperties dmtProps) {
+    public CommissionEngine(JdbcTemplate jdbc, WalletService walletService, LedgerService ledgerService) {
         this.jdbc = jdbc;
         this.walletService = walletService;
         this.ledgerService = ledgerService;
-        this.dmtProps = dmtProps != null ? dmtProps : new DmtProperties();
     }
 
     /**
@@ -100,27 +88,23 @@ public class CommissionEngine {
                  LIMIT 1
                 """, txnType, base, base);
         if (rows.isEmpty()) {
-            BigDecimal fallbackFee = "DMT".equalsIgnoreCase(txnType)
-                    ? computeSurcharge(base, dmtProps.defaultSurchargeMode(), dmtProps.defaultSurchargeValue(),
-                            dmtProps.defaultSurchargeMin())
-                    : nil;
-            return new Resolution(null, false, fallbackFee, nil, nil, nil, nil, "BANK");
+            return Resolution.zero();
         }
         Map<String, Object> r = rows.get(0);
         UUID ruleId = (UUID) r.get("rule_id");
-        String source = "CUSTOMER".equalsIgnoreCase(String.valueOf(r.get("commission_source"))) ? "CUSTOMER" : "BANK";
+        String source = commissionSource(r.get("commission_source"));
         String type = String.valueOf(r.get("commission_type"));
         BigDecimal total = commissionTotal(type, source, base, money(r.get("commission_value")),
                 money(r.get("customer_charge_min")));
         BigDecimal[] shares = split(total, money(r.get("retailer_pct")), money(r.get("distributor_pct")),
                 money(r.get("hub_pct")), money(r.get("platform_pct")));
-        BigDecimal fee = "CUSTOMER".equals(source) ? total : nil;
+        BigDecimal fee = "BANK".equals(source) ? nil : total;
         return new Resolution(ruleId, false, fee, shares[0], shares[1], shares[2], shares[3], source);
     }
 
     /**
      * Commission amount for one transaction. Fixed is the configured rupee value. Percentage is of
-     * the transaction, and a customer-sourced percentage is never below its minimum.
+     * the transaction. A percentage taken from the customer or the retailer is never below its minimum.
      */
     public static BigDecimal commissionTotal(String mode, String source, BigDecimal amount, BigDecimal value,
             BigDecimal minimum) {
@@ -129,7 +113,7 @@ public class CommissionEngine {
             return clean;
         }
         BigDecimal computed = pct(amount == null ? BigDecimal.ZERO : amount, clean);
-        if ("CUSTOMER".equalsIgnoreCase(source)) {
+        if (!"BANK".equalsIgnoreCase(source)) {
             return computed.max(money(minimum));
         }
         return computed;
@@ -157,21 +141,6 @@ public class CommissionEngine {
             return new BigDecimal[] { nil, nil, nil, nil };
         }
         return new BigDecimal[] { retailer, distributor, hub, platform };
-    }
-
-    public static BigDecimal computeSurcharge(BigDecimal amount, String modeRaw, BigDecimal value,
-            BigDecimal minAmount) {
-        BigDecimal nil = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        if (amount == null || amount.signum() <= 0 || value == null) {
-            return nil;
-        }
-        BigDecimal cleanVal = value.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        if ("FLAT".equalsIgnoreCase(modeRaw) || "FIXED".equalsIgnoreCase(modeRaw)) {
-            return cleanVal;
-        }
-        BigDecimal computed = pct(amount, cleanVal);
-        BigDecimal floor = minAmount == null ? nil : minAmount.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
-        return computed.max(floor);
     }
 
     public EarningNetwork networkForRetailer(UUID retailerUserId) {
@@ -226,6 +195,9 @@ public class CommissionEngine {
         if (commissionTotal.signum() <= 0) {
             return;
         }
+        if (res.fee().signum() > 0) {
+            collectFeeIfMissing(txnId, res.fee());
+        }
         EarningNetwork network = networkForRetailer(retailerId);
         UUID postingGroup = UUID.randomUUID();
         pay(txnId, retailerId, res.retailerShare(), "Commission: retailer", res.ruleId(), "RETAILER", postingGroup,
@@ -238,10 +210,9 @@ public class CommissionEngine {
         if (hubAdmin != null && !hubAdmin.equals(retailerId) && !hubAdmin.equals(network.distributorUserId())) {
             pay(txnId, hubAdmin, res.hubShare(), "Commission: hub", res.ruleId(), "HUB", postingGroup, network);
         }
-        // A customer-sourced commission is already inside the retailer wallet debit, so the mirror
-        // recorded it. Crediting it again here would count the same money twice. A bank-sourced
-        // commission never touches a wallet, so it is credited explicitly and the partner shares
-        // above are the matching debits. The platform slice is whatever remains.
+        // Customer and retailer commission is already a wallet debit, so the mirror recorded it.
+        // Crediting it again would count the same money twice. Bank commission never touches a
+        // wallet, so it is credited explicitly and the partner shares above are the matching debits.
         if ("BANK".equals(res.source()) && platformLedger != null) {
             platformLedger.postExternal(txnId, UUID.randomUUID(), "COMMISSION", "CREDIT", commissionTotal, "BANK",
                     null, "Commission from bank");
@@ -256,6 +227,7 @@ public class CommissionEngine {
      * is later reversed/refunded by the destination bank.
      */
     public void reverseRewards(UUID txnId, String reason) {
+        refundCollectedFee(txnId);
         List<Map<String, Object>> earnings = jdbc.queryForList("""
                 SELECT id, beneficiary_user, amount
                   FROM commission_earnings
@@ -285,6 +257,58 @@ public class CommissionEngine {
         log.info("COMMISSION_REVERSED txnId={} count={}", txnId, earnings.size());
     }
 
+    /** Returns a fee this engine debited on its own. A rail that bundled the fee uses another narration. */
+    private void refundCollectedFee(UUID txnId) {
+        BigDecimal net = jdbc.queryForObject("""
+                SELECT COALESCE(SUM(CASE
+                         WHEN direction = 'DEBIT' AND narration = 'Commission' THEN amount
+                         WHEN direction = 'CREDIT' AND narration = 'Commission reversal' THEN -amount
+                         ELSE 0 END), 0)
+                  FROM ledger_entries
+                 WHERE transaction_id = ?
+                """, BigDecimal.class, txnId);
+        if (net == null || net.signum() <= 0) {
+            return;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT wallet_id FROM ledger_entries
+                 WHERE transaction_id = ? AND direction = 'DEBIT' AND narration = 'Commission'
+                 ORDER BY created_at DESC
+                 LIMIT 1
+                """, txnId);
+        if (rows.isEmpty() || rows.get(0).get("wallet_id") == null) {
+            return;
+        }
+        UUID walletId = (UUID) rows.get(0).get("wallet_id");
+        walletService.lockByWalletId(walletId);
+        ledgerService.post(txnId, walletId, "CREDIT", net, "Commission reversal");
+        walletService.adjustCache(walletId, net, BigDecimal.ZERO);
+    }
+
+    /**
+     * Debits a customer or retailer commission when this transaction has not already included it.
+     * Rails that debit amount plus fee up front store that fee, and this leaves them alone.
+     */
+    private void collectFeeIfMissing(UUID txnId, BigDecimal fee) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT wallet_id, COALESCE(fee, 0) AS fee FROM transactions WHERE id = ?", txnId);
+        if (rows.isEmpty() || money(rows.get(0).get("fee")).signum() > 0) {
+            return;
+        }
+        UUID walletId = (UUID) rows.get(0).get("wallet_id");
+        if (walletId == null) {
+            return;
+        }
+        WalletService.WalletInfo wallet = walletService.lockByWalletId(walletId);
+        if (wallet.available().compareTo(fee) < 0) {
+            throw ApiException.of(HttpStatus.UNPROCESSABLE_ENTITY, "INSUFFICIENT_WALLET_BALANCE",
+                    "Wallet balance is less than the commission");
+        }
+        ledgerService.post(txnId, walletId, "DEBIT", fee, "Commission");
+        walletService.adjustCache(walletId, fee.negate(), BigDecimal.ZERO);
+        jdbc.update("UPDATE transactions SET fee = ?, updated_at = now() WHERE id = ?", fee, txnId);
+    }
+
     private void pay(UUID txnId, UUID userId, BigDecimal amount, String narration, UUID ruleId,
             String role, UUID postingGroup, EarningNetwork network) {
         if (userId == null || amount == null || amount.signum() <= 0) {
@@ -307,6 +331,14 @@ public class CommissionEngine {
                  LIMIT 1
                 """, (rs, row) -> rs.getObject("id", UUID.class), hubId);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public static String commissionSource(Object raw) {
+        String source = raw == null ? "" : String.valueOf(raw).trim().toUpperCase(java.util.Locale.ROOT);
+        if ("CUSTOMER".equals(source) || "RETAILER".equals(source)) {
+            return source;
+        }
+        return "BANK";
     }
 
     private static BigDecimal pct(BigDecimal fee, BigDecimal percentage) {

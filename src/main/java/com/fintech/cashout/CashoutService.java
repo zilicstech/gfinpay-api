@@ -533,6 +533,7 @@ public class CashoutService {
                     platformLedger.postBank(txnId, group, "REVERSAL", "DEBIT", amount, "UPI cashpoint returned to bank");
                 }
                 walletService.adjustCache(walletId, amount.negate(), BigDecimal.ZERO);
+                commissionEngine.reverseRewards(txnId, "UPI cashout commission reversal");
             }
         } else {
             transactionService.transition(txnId, "REVERSED", blankToNull(utr), reason);

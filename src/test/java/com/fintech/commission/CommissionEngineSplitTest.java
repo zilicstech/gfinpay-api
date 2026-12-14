@@ -46,5 +46,9 @@ class CommissionEngineSplitTest {
                 "PERCENT", "CUSTOMER", new BigDecimal("2000.00"), new BigDecimal("1.20"), new BigDecimal("12.00")));
         assertEquals(new BigDecimal("5.00"), CommissionEngine.commissionTotal(
                 "PERCENT", "BANK", new BigDecimal("500.00"), new BigDecimal("1.00"), new BigDecimal("12.00")));
+        assertEquals(new BigDecimal("12.00"), CommissionEngine.commissionTotal(
+                "PERCENT", "RETAILER", new BigDecimal("100.00"), new BigDecimal("1.00"), new BigDecimal("12.00")));
+        assertEquals(new BigDecimal("1.00"), CommissionEngine.commissionTotal(
+                "FIXED", "RETAILER", new BigDecimal("100.00"), new BigDecimal("1.00"), BigDecimal.ZERO));
     }
 }
